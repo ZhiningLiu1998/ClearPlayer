@@ -102,11 +102,26 @@ public sealed class WindowBackdropTests
         Assert.Equal(availability, session.Backdrop.Availability);
         Assert.False(session.Switch.IsEnabled);
         Assert.False(session.Switch.IsChecked);
+        Assert.Equal(availability != BackdropAvailability.Unsupported, session.Switch.IsVisible);
         Assert.Equal("Frosted glass", AutomationProperties.GetName(session.Switch));
         if (availability == BackdropAvailability.EnergySaver && OperatingSystem.IsMacOS())
             reason = "Power Mode";
         Assert.Contains(reason, ToolTip.GetTip(session.Switch)?.ToString() ?? "", StringComparison.OrdinalIgnoreCase);
         Assert.True(ToolTip.GetShowOnDisabled(session.Switch));
+        AssertOpaque(session);
+        AssertBlurIsNotRequested(session);
+    }
+
+    [AvaloniaFact]
+    public void AnUnsupportedRendererAlsoPreservesAnExplicitOffPreference()
+    {
+        var settings = new MemorySettings(false);
+        using var session = new BackdropWindow(settings, new TestPolicy(BackdropAvailability.Unsupported));
+        session.Backdrop.Refresh();
+
+        Assert.False(session.Backdrop.Preferred);
+        Assert.Empty(settings.Writes);
+        Assert.False(session.Switch.IsVisible);
         AssertOpaque(session);
         AssertBlurIsNotRequested(session);
     }

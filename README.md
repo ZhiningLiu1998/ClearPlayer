@@ -15,10 +15,10 @@ It plays local files. There are no accounts, telemetry or ads.
   `%LOCALAPPDATA%\ClearPlayer\history.json`.
 - Full screen, where the controls hide while a video plays and return when the pointer moves in the
   window, and a mini player that stays on top of other windows.
-- Frosted glass on Windows 11: the control bar and playlist show a blurred view of what is behind the
-  window. It is on by default; turn it off with the frosted glass button or G. The window stays
-  opaque in full screen, in high contrast, with energy saver, in a remote session and when Windows
-  transparency effects are off.
+- Frosted glass on Windows 11 with a hardware graphics adapter: the control bar and playlist can show
+  a blurred view of what is behind the window. It is on by default; turn it off with the frosted
+  glass button or G. The window stays opaque in full screen, in high contrast, with energy saver, in a
+  remote session, when Windows transparency effects are off, and without a hardware graphics adapter.
 
 ## Keyboard shortcuts
 
@@ -64,7 +64,7 @@ The interface follows the design standard shared with ClearArchive, described in
 ## Testing
 
 Build and test locally first. The Windows workflow in `.github/workflows/windows.yml` runs only when it
-is started by hand (`workflow_dispatch`), on a standard `windows-2022` runner; run it for a release
+is started by hand (`workflow_dispatch`), on a standard `windows-2025` runner; run it for a release
 candidate after the local checks pass. A full run does the following:
 
 1. `scripts/Build.ps1` builds the solution and runs the core tests, including LibVLC decoding of H.264,
@@ -77,13 +77,15 @@ candidate after the local checks pass. A full run does the following:
    video and on the playlist open and queue; that an external subtitle can be turned off and on; and that
    the app closes with exit code 0.
 
-The `smoke_scenario` input adds the `file-picker` or `design-review` check after the smoke test in the
-same build. With `package_run_id`, the workflow skips the build and runs only the selected scenario on
-the package of that completed run. Packages, logs and screenshots are kept as workflow artifacts for
-3 days.
+The `smoke_scenario` input adds the `file-picker`, `design-review` or `frosted-glass` check after the
+smoke test in the same build. With `package_run_id`, the workflow skips the build and runs only the
+selected scenario on the package of that completed run. Packages, logs and screenshots are kept as
+workflow artifacts for 3 days.
 
 These checks do not cover hardware (GPU) decoding, sound from a physical audio device, high-DPI scaling
-or multiple monitors.
+or multiple monitors. The runner has no hardware graphics adapter, so for frosted glass they only show
+that the window stays opaque there; how it looks and what it costs on Windows 11 hardware are not
+verified yet.
 
 Not supported: HDR passthrough, DRM-protected media and network streams.
 

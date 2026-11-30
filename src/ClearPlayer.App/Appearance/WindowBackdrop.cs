@@ -93,7 +93,39 @@ public sealed class BackdropSettingsFile : IBackdropSettings
     }
 }
 
-/// <summary>The operating system's accessibility, power and session settings.</summary>
+/// <summary>A graphics adapter as DXGI describes it.</summary>
+public readonly record struct GraphicsAdapter(uint VendorId, uint DeviceId, uint Flags);
+
+/// <summary>Whether the graphics adapters can render the system backdrop.</summary>
+public enum GraphicsCapability
+{
+    Hardware,
+    SoftwareOnly,
+    Unknown
+}
+
+/// <summary>Classifies the adapters DXGI lists; pure, so it can be tested with any list.</summary>
+public static class GraphicsAdapters
+{
+    private const uint SoftwareFlag = 2;         // DXGI_ADAPTER_FLAG_SOFTWARE
+    private const uint MicrosoftVendor = 0x1414;
+    private const uint BasicRenderDevice = 0x8C; // Microsoft Basic Render Driver, which may lack the software flag
+
+    public static bool IsSoftware(GraphicsAdapter adapter) =>
+        (adapter.Flags & SoftwareFlag) != 0
+        || (adapter.VendorId == MicrosoftVendor && adapter.DeviceId == BasicRenderDevice);
+
+    /// <summary>
+    /// Hardware when at least one adapter is not a software adapter; SoftwareOnly when every adapter is; Unknown
+    /// when the list could not be read or is empty.
+    /// </summary>
+    public static GraphicsCapability Classify(IReadOnlyCollection<GraphicsAdapter>? adapters) =>
+        adapters is null || adapters.Count == 0 ? GraphicsCapability.Unknown
+        : adapters.Any(adapter => !IsSoftware(adapter)) ? GraphicsCapability.Hardware
+        : GraphicsCapability.SoftwareOnly;
+}
+
+/// <summary>The operating system's graphics, accessibility, power and session settings.</summary>
 public static class SystemBackdropPolicy
 {
     public static IBackdropPolicy Default { get; } = new SystemPolicy();
@@ -104,6 +136,9 @@ public static class SystemBackdropPolicy
         {
             if (OperatingSystem.IsWindows() && !OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000))
                 return BackdropAvailability.Unsupported;
+            // Software rendering reports acrylic but draws black behind it; an unreadable list stays opaque too.
+            if (OperatingSystem.IsWindows() && WindowsGraphics != GraphicsCapability.Hardware)
+                return BackdropAvailability.Unsupported;
             if (topLevel.PlatformSettings?.GetColorValues().ContrastPreference == ColorContrastPreference.High)
                 return BackdropAvailability.HighContrast;
             if (OperatingSystem.IsWindows())
@@ -112,6 +147,85 @@ public static class SystemBackdropPolicy
                 return ReadMacOS();
             return BackdropAvailability.Available;
         }
+    }
+
+    private static GraphicsCapability? s_windowsGraphics;
+
+    /// <summary>The adapters are read once per process.</summary>
+    [SupportedOSPlatform("windows")]
+    private static GraphicsCapability WindowsGraphics => s_windowsGraphics ??= ReadGraphicsAdapters();
+
+    [SupportedOSPlatform("windows")]
+    private static GraphicsCapability ReadGraphicsAdapters()
+    {
+        try
+        {
+            var factoryInterface = new Guid("770aae78-f26f-4dba-a829-253c83d1b387"); // IDXGIFactory1
+            if (CreateDXGIFactory1(ref factoryInterface, out var factory) < 0 || factory == IntPtr.Zero)
+                return GraphicsCapability.Unknown;
+            try
+            {
+                var enumerate = Marshal.GetDelegateForFunctionPointer<EnumAdapters1>(Method(factory, 12));
+                var adapters = new List<GraphicsAdapter>();
+                for (uint index = 0; ; index++)
+                {
+                    var result = enumerate(factory, index, out var adapter);
+                    if (result == AdapterNotFound)
+                        return GraphicsAdapters.Classify(adapters);
+                    if (result < 0 || adapter == IntPtr.Zero)
+                        return GraphicsCapability.Unknown;
+                    try
+                    {
+                        var describe = Marshal.GetDelegateForFunctionPointer<GetDesc1>(Method(adapter, 10));
+                        if (describe(adapter, out var description) < 0)
+                            return GraphicsCapability.Unknown;
+                        adapters.Add(new GraphicsAdapter(description.VendorId, description.DeviceId, description.Flags));
+                    }
+                    finally
+                    {
+                        Marshal.Release(adapter);
+                    }
+                }
+            }
+            finally
+            {
+                Marshal.Release(factory);
+            }
+        }
+        catch (Exception error) when (error is DllNotFoundException or EntryPointNotFoundException or MarshalDirectiveException)
+        {
+            return GraphicsCapability.Unknown;
+        }
+    }
+
+    private static IntPtr Method(IntPtr instance, int slot) => Marshal.ReadIntPtr(Marshal.ReadIntPtr(instance), slot * IntPtr.Size);
+
+    private const int AdapterNotFound = unchecked((int)0x887A0002); // DXGI_ERROR_NOT_FOUND
+
+    [DllImport("dxgi.dll")]
+    private static extern int CreateDXGIFactory1(ref Guid riid, out IntPtr factory);
+
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+    private delegate int EnumAdapters1(IntPtr factory, uint index, out IntPtr adapter); // IDXGIFactory1 slot 12
+
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+    private delegate int GetDesc1(IntPtr adapter, out AdapterDescription description); // IDXGIAdapter1 slot 10
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct AdapterDescription // DXGI_ADAPTER_DESC1
+    {
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)]
+        public string Description;
+        public uint VendorId;
+        public uint DeviceId;
+        public uint SubSysId;
+        public uint Revision;
+        public nuint DedicatedVideoMemory;
+        public nuint DedicatedSystemMemory;
+        public nuint SharedSystemMemory;
+        public uint AdapterLuidLowPart;
+        public int AdapterLuidHighPart;
+        public uint Flags;
     }
 
     [SupportedOSPlatform("windows")]
@@ -449,7 +563,8 @@ public sealed class WindowBackdrop
     private string Describe() => Availability switch
     {
         BackdropAvailability.Available => "Frosted glass",
-        BackdropAvailability.Unsupported when _system == BackdropAvailability.Unsupported => "Frosted glass needs Windows 11",
+        BackdropAvailability.Unsupported when OperatingSystem.IsWindows() && !OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000)
+            => "Frosted glass needs Windows 11",
         BackdropAvailability.Unsupported => "Frosted glass isn't available on this system",
         BackdropAvailability.HighContrast => "Frosted glass is off in high contrast",
         BackdropAvailability.TransparencyOff when OperatingSystem.IsMacOS() => "Frosted glass is off because Reduce transparency is on",

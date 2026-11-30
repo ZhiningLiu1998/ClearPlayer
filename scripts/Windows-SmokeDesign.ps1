@@ -344,6 +344,14 @@ function Invoke-DesignReviewJourney {
     }
     $handle = [IntPtr]$designDialog.Current.NativeWindowHandle
     Save-WindowImage 'design-06-shortcuts' -Handle $handle | Out-Null
+    if ($Scenario -eq 'frosted-glass' -and -not $result.frostedGlass.switchVisible) {
+        $frostText = [Windows.Automation.PropertyCondition]::new(
+            [Windows.Automation.AutomationElement]::NameProperty, 'Frosted glass')
+        if ($null -ne $designDialog.FindFirst([Windows.Automation.TreeScope]::Descendants, $frostText)) {
+            throw 'F1 advertises a backdrop shortcut on an unsupported renderer.'
+        }
+        $result.checks.Add('F1 omits the unavailable frosted-glass shortcut.')
+    }
     if ([ClearPlayerSmokeWindow]::GetForegroundWindow() -ne $handle) {
         throw 'The shortcuts window lost foreground before the Escape check.'
     }

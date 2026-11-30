@@ -1,12 +1,15 @@
 Set-StrictMode -Version Latest
 
 function Restart-BackdropPlayer {
-    param([string] $Name)
+    param([string] $Name, [bool] $SavedPreference)
     $previousId = $process.Id
     Close-ApplicationCleanly
     $stdoutTask.GetAwaiter().GetResult() | Set-Content "$EvidenceDirectory/$Name-previous.stdout.log"
     $stderrTask.GetAwaiter().GetResult() | Set-Content "$EvidenceDirectory/$Name-previous.stderr.log"
     $process.Dispose()
+    if ($PSBoundParameters.ContainsKey('SavedPreference')) {
+        Write-BackdropPreferenceFixture -Snapshot $backdropSettingsSnapshot -Preferred $SavedPreference
+    }
     $script:process = [Diagnostics.Process]::Start($start)
     $script:stdoutTask = $process.StandardOutput.ReadToEndAsync()
     $script:stderrTask = $process.StandardError.ReadToEndAsync()
@@ -17,8 +20,8 @@ function Restart-BackdropPlayer {
     [ClearPlayerSmokeWindow]::ShowWindow($process.MainWindowHandle, 9) | Out-Null
     [ClearPlayerSmokeWindow]::SetForegroundWindow($process.MainWindowHandle) | Out-Null
     $script:window = [Windows.Automation.AutomationElement]::FromHandle($process.MainWindowHandle)
-    Wait-For -Description 'the restarted appearance control' -Condition {
-        $null -ne (Find-VisibleAppControl 'FrostedGlassButton')
+    Wait-For -Description 'the restarted playback controls' -Condition {
+        $null -ne (Find-VisibleAppControl 'PlayPauseButton')
     }
     $result.frostedGlass.restarts.Add(@{ previousProcess = $previousId; previousExitCode = 0; process = $process.Id })
 }
@@ -30,6 +33,10 @@ function Invoke-BackdropPlayerJourney {
         playbackSamples = @()
         decodingDroppedFrames = 'not measured; process and compositor activity are recorded separately'
         systemPolicy = $null
+        nativeBackdropObserved = $false
+        fallbackVerified = $false
+        switchVisible = $false
+        fallbackPreferences = @()
     }
     $result.designReview = [ordered]@{ states = [Collections.Generic.List[object]]::new() }
     Initialize-BackdropValidation
@@ -42,27 +49,43 @@ function Invoke-BackdropPlayerJourney {
         -CanEnable { Test-BackdropAvailable $window } `
         -CaptureWindow { param($name) Save-WindowImage $name | Out-Null }
     $observed = Get-Content "$EvidenceDirectory/backdrop/backdrop.json" -Raw | ConvertFrom-Json
-    if ($observed.status -ne 'passed') {
-        $result.frostedGlass.status = 'unverified'
-        throw 'This desktop cannot verify native frosted glass; see backdrop.json for its fallback evidence.'
+    $available = $observed.status -eq 'passed'
+    if (-not $available -and ($observed.status -ne 'unsupported' -or -not $observed.fallbackVerified)) {
+        throw 'Neither a native backdrop nor a verified opaque fallback was observed.'
     }
-    $result.frostedGlass.systemPolicy = Test-BackdropTransparencyPreference -ApplicationProcess $process `
-        -AutomationRoot $window -CaptureWindow { param($name) Save-WindowImage $name | Out-Null }
-
-    Set-BackdropToggle $window $false
-    Restart-BackdropPlayer 'saved-off'
-    if (Get-BackdropToggleState $window) { throw 'The saved off preference was lost at startup.' }
-    Set-BackdropToggle $window $true
-    Restart-BackdropPlayer 'saved-on'
-    if (-not (Get-BackdropToggleState $window)) { throw 'The saved on preference was lost at startup.' }
+    $result.frostedGlass.status = $observed.status
+    $result.frostedGlass.nativeBackdropObserved = $observed.nativeBackdropObserved
+    $result.frostedGlass.fallbackVerified = $observed.fallbackVerified
+    $result.frostedGlass.switchVisible = $null -ne (Find-VisibleAppControl 'FrostedGlassButton')
+    if ($available) {
+        $result.frostedGlass.systemPolicy = Test-BackdropTransparencyPreference -ApplicationProcess $process `
+            -AutomationRoot $window -CaptureWindow { param($name) Save-WindowImage $name | Out-Null }
+        Set-BackdropToggle $window $false
+        Restart-BackdropPlayer 'saved-off'
+        if (Get-BackdropToggleState $window) { throw 'The saved off preference was lost at startup.' }
+        Set-BackdropToggle $window $true
+        Restart-BackdropPlayer 'saved-on'
+        if (-not (Get-BackdropToggleState $window)) { throw 'The saved on preference was lost at startup.' }
+    } else {
+        $result.frostedGlass.limitation = 'Native blur and its on/off performance remain unverified on this desktop.'
+        foreach ($preferred in @($false, $true)) {
+            Restart-BackdropPlayer "fallback-saved-$preferred" -SavedPreference $preferred
+            if (Test-BackdropAvailable $window) { throw 'The unsupported backdrop became available after a restart.' }
+            Send-ApplicationKey -VirtualKey 0x47 -Name G
+            $saved = Get-Content -LiteralPath $backdropSettingsSnapshot.path -Raw | ConvertFrom-Json
+            if ($saved.frostedGlass -ne $preferred) { throw 'An unavailable backdrop changed the saved choice.' }
+            $result.frostedGlass.fallbackPreferences += @{ savedPreference = $preferred; retained = $true }
+        }
+    }
 
     # The same portable executable opens real media through its existing native picker.
     Invoke-FilePickerJourney -FixturePath $fixture
     Click-AppControl 'PlaylistButton'
     Save-DesignLayout 'glass-playing-playlist'
     $openedTitle = $window.Current.Name
-    foreach ($enabled in @($false, $true, $true, $false)) {
-        Set-BackdropToggle $window $enabled
+    $playbackModes = if ($available) { @($false, $true, $true, $false) } else { @($false) }
+    foreach ($enabled in $playbackModes) {
+        if ($available) { Set-BackdropToggle $window $enabled }
         $seekControl = Find-VisibleAppControl 'SeekSlider'
         $seekRange = $seekControl.GetCurrentPattern([Windows.Automation.RangeValuePattern]::Pattern)
         $seekRange.SetValue(2000)
@@ -72,7 +95,7 @@ function Invoke-BackdropPlayerJourney {
         $result.frostedGlass.playbackSamples += Measure-BackdropProcessActivity `
             -ApplicationProcess $process -Frosted $enabled -Workload 'video playback with playlist'
     }
-    Set-BackdropToggle $window $true
+    if ($available) { Set-BackdropToggle $window $true }
     Click-AppControl 'PlaylistButton'
     foreach ($rateLabel in @('1.25×', '1.5×', '1.75×')) {
         Send-ApplicationKey -VirtualKey 0xDD -Name ']'
@@ -85,18 +108,22 @@ function Invoke-BackdropPlayerJourney {
         Save-DesignLayout "glass-size-$($size[0])" -RequireUtilityGap:($size[0] -ge 600)
     }
     Set-DesignWindowSize 980 640
-    Send-ApplicationKey -VirtualKey 0x47 -Name G
-    Wait-For -Description 'G turning the backdrop off' -Condition { -not (Get-BackdropToggleState $window) }
-    Send-ApplicationKey -VirtualKey 0x47 -Name G
-    Wait-For -Description 'G restoring the backdrop' -Condition { Get-BackdropToggleState $window }
+    if ($available) {
+        Send-ApplicationKey -VirtualKey 0x47 -Name G
+        Wait-For -Description 'G turning the backdrop off' -Condition { -not (Get-BackdropToggleState $window) }
+        Send-ApplicationKey -VirtualKey 0x47 -Name G
+        Wait-For -Description 'G restoring the backdrop' -Condition { Get-BackdropToggleState $window }
+    }
     Click-AppControl 'FullscreenButton'
     Start-Sleep -Milliseconds 400
     Save-WindowImage 'glass-fullscreen' | Out-Null
     Send-ApplicationKey 0x1B 'Escape'
-    Wait-For -Description 'the appearance control after fullscreen' -Condition {
-        $null -ne (Find-VisibleAppControl 'FrostedGlassButton')
+    Wait-For -Description 'the playback controls after fullscreen' -Condition {
+        $control = Find-VisibleAppControl 'FullscreenButton'
+        $null -ne $control -and ([Windows.Automation.TogglePattern]$control.GetCurrentPattern(
+            [Windows.Automation.TogglePattern]::Pattern)).Current.ToggleState -eq [Windows.Automation.ToggleState]::Off
     }
-    if (-not (Get-BackdropToggleState $window)) { throw 'Fullscreen discarded the preferred backdrop.' }
+    if ($available -and -not (Get-BackdropToggleState $window)) { throw 'Fullscreen discarded the preferred backdrop.' }
     Save-DesignLayout 'glass-after-fullscreen'
     $result.frostedGlass.layoutStates = $result.designReview.states.ToArray()
     Restart-BackdropPlayer 'glass-design-review'
@@ -106,6 +133,9 @@ function Invoke-BackdropPlayerJourney {
     } finally {
         [ClearBackdropFixture]::Stop()
     }
-    $result.frostedGlass.status = 'passed'
-    $result.checks.Add('Native backdrop changes behind-window content, turns fully opaque when off, persists both choices, and preserves playback.')
+    if ($available) {
+        $result.checks.Add('Native backdrop changes behind-window content, turns fully opaque when off, persists both choices, and preserves playback.')
+    } else {
+        $result.checks.Add('Opaque fallback blocks changing behind-window content, preserves saved choices and playback; native blur is unverified.')
+    }
 }

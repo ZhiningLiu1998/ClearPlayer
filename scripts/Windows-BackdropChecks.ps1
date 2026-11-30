@@ -34,6 +34,14 @@ function Restore-BackdropSettings {
     }
 }
 
+function Write-BackdropPreferenceFixture {
+    param($Snapshot, [bool] $Preferred)
+    if ($null -eq $Snapshot) { throw 'Appearance settings must be backed up before writing a test preference.' }
+    New-Item -ItemType Directory -Force -Path $Snapshot.directory | Out-Null
+    [IO.File]::WriteAllText($Snapshot.path,
+        (@{ frostedGlass = $Preferred } | ConvertTo-Json -Compress), [Text.UTF8Encoding]::new($false))
+}
+
 function Get-BackdropToggle {
     param($AutomationRoot)
     $backdropId = New-Object Windows.Automation.PropertyCondition (
@@ -288,6 +296,7 @@ function Invoke-BackdropComparison {
         offDifference = $null
         onDifference = $null
         nativeBackdropObserved = $false
+        fallbackVerified = $false
         desktop = $desktop
         nativeStates = @()
         originalPreference = if ([bool](& $CanEnable)) { [bool](& $ReadPreference) } else { $null }
@@ -296,16 +305,13 @@ function Invoke-BackdropComparison {
     }
     try {
         [ClearBackdropFixture]::StartBehind($ApplicationProcess.MainWindowHandle)
-        if (-not $result.nativeBackdropAvailable) {
-            & $CaptureWindow 'frosted-unavailable'
-            $result.status = 'unsupported'
-            return
-        }
-
-        foreach ($enabled in @($false, $true)) {
-            & $SetPreference $enabled | Out-Null
-            if ([bool](& $ReadPreference) -ne $enabled) {
-                throw 'The appearance preference did not match the switch state.'
+        $modes = if ($result.nativeBackdropAvailable) { @($false, $true) } else { @($false) }
+        foreach ($enabled in $modes) {
+            if ($result.nativeBackdropAvailable) {
+                & $SetPreference $enabled | Out-Null
+                if ([bool](& $ReadPreference) -ne $enabled) {
+                    throw 'The appearance preference did not match the switch state.'
+                }
             }
             $result.nativeStates += [pscustomobject]@{
                 frosted = $enabled
@@ -327,6 +333,11 @@ function Invoke-BackdropComparison {
         if ($result.offDifference.meanChannelDifference -gt 0.3 -or
             $result.offDifference.changedFraction -gt 0.01) {
             throw 'Changing the window behind affected the supposedly opaque application.'
+        }
+        $result.fallbackVerified = $true
+        if (-not $result.nativeBackdropAvailable) {
+            $result.status = 'unsupported'
+            return
         }
         $result.nativeBackdropObserved =
             $result.onDifference.meanChannelDifference -gt 0.3 -and
