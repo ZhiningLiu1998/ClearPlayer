@@ -60,6 +60,8 @@ public static class ClearPlayerDesignDisplay
     $result.designReview.display = [ordered]@{
         originalWidth = $originalDesignDisplay.Width
         originalHeight = $originalDesignDisplay.Height
+        width = $originalDesignDisplay.Width
+        height = $originalDesignDisplay.Height
         dpi = [ClearPlayerDesignDisplay]::GetDpiForWindow($process.MainWindowHandle)
         changed = $false
         restored = $false
@@ -347,18 +349,34 @@ function Invoke-DesignReviewJourney {
     Save-DesignLayout 'design-08b-small-playlist'
     Click-AppControl 'PlaylistButton'
     Click-AppControl 'CompactButton'
+    Wait-For -Description 'the default mini player client size' -Condition {
+        $current = [ClearPlayerSmokeWindow+Rect]::new()
+        [ClearPlayerSmokeWindow]::GetClientRect($process.MainWindowHandle, [ref] $current) -and
+            $current.Right -eq 480 -and $current.Bottom -eq 340
+    }
+    Start-Sleep -Milliseconds 250
     Save-DesignLayout 'design-09-mini-default'
     Set-DesignWindowSize 320 200
     Save-DesignLayout 'design-09-mini'
     Send-ApplicationKey -VirtualKey 0x54 -Name T
+    Wait-For -Description 'the normal client size after leaving mini mode' -Condition {
+        $current = [ClearPlayerSmokeWindow+Rect]::new()
+        [ClearPlayerSmokeWindow]::GetClientRect($process.MainWindowHandle, [ref] $current) -and
+            $current.Right -eq 480 -and $current.Bottom -eq 320
+    }
     Set-DesignWindowSize 1040 640
 
     Send-ApplicationKey -VirtualKey 0x46 -Name F
     Wait-For -Description 'full-screen mode for design review' -Condition {
         $control = Find-VisibleAppControl 'FullscreenButton'
+        $current = [ClearPlayerSmokeWindow+Rect]::new()
         $null -ne $control -and ([Windows.Automation.TogglePattern]$control.GetCurrentPattern(
-            [Windows.Automation.TogglePattern]::Pattern)).Current.ToggleState -eq [Windows.Automation.ToggleState]::On
+            [Windows.Automation.TogglePattern]::Pattern)).Current.ToggleState -eq [Windows.Automation.ToggleState]::On -and
+            [ClearPlayerSmokeWindow]::GetClientRect($process.MainWindowHandle, [ref] $current) -and
+            $current.Right -eq $result.designReview.display.width -and
+            $current.Bottom -eq $result.designReview.display.height
     }
+    Start-Sleep -Milliseconds 250
     Save-DesignLayout 'design-10-fullscreen'
     Click-AppControl 'PlaylistButton'
     Click-AppControl 'ClearPlaylistButton'
