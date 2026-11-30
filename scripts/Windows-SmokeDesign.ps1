@@ -314,27 +314,27 @@ function Invoke-DesignReviewJourney {
     Save-DesignLayout 'design-05b-keyboard-focus'
 
     Send-ApplicationKey -VirtualKey 0x70 -Name F1
-    $dialogCondition = [Windows.Automation.AndCondition]::new(
-        [Windows.Automation.PropertyCondition]::new(
-            [Windows.Automation.AutomationElement]::ProcessIdProperty, $process.Id),
-        [Windows.Automation.PropertyCondition]::new(
-            [Windows.Automation.AutomationElement]::ControlTypeProperty,
-            [Windows.Automation.ControlType]::Window)
-    )
     Wait-For -Description 'the keyboard shortcuts window' -Condition {
-        $script:designDialog = @([Windows.Automation.AutomationElement]::RootElement.FindAll(
-            [Windows.Automation.TreeScope]::Children, $dialogCondition) |
-            Where-Object { $_.Current.Name -match 'shortcuts' }) | Select-Object -First 1
-        $null -ne $script:designDialog
+        # Find the owned modal by its foreground HWND without depending on its UIA tree placement.
+        $foreground = [ClearPlayerSmokeWindow]::GetForegroundWindow()
+        $dialogOwner = [uint32]0
+        [ClearPlayerSmokeWindow]::GetWindowThreadProcessId($foreground, [ref]$dialogOwner) | Out-Null
+        if ($dialogOwner -ne $process.Id -or $foreground -eq $process.MainWindowHandle) { return $false }
+        $candidate = [Windows.Automation.AutomationElement]::FromHandle($foreground)
+        if ($candidate.Current.Name -notmatch 'shortcuts') { return $false }
+        $script:designDialog = $candidate
+        return $true
     }
     $handle = [IntPtr]$designDialog.Current.NativeWindowHandle
     Save-WindowImage 'design-06-shortcuts' -Handle $handle | Out-Null
-    if (-not [ClearPlayerSmokeWindow]::PostMessage($handle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)) {
-        throw 'The keyboard shortcuts window did not accept a normal close request.'
+    if ([ClearPlayerSmokeWindow]::GetForegroundWindow() -ne $handle) {
+        throw 'The shortcuts window lost foreground before the Escape check.'
     }
+    [ClearPlayerSmokeWindow]::PressKey(0x1B)
     Wait-For -Description 'the shortcuts window closing' -Condition {
         -not [ClearPlayerSmokeWindow]::IsWindow($handle)
     }
+    $result.checks.Add('F1 opens the shortcuts window and Escape closes it.')
     Focus-Application
     Set-DesignWindowSize 680 440
     Save-DesignLayout 'design-07-medium'
