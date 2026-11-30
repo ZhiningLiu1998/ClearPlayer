@@ -1,0 +1,26 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:app="using:ClearPlayer.App"
+        x:Class="ClearPlayer.App.ShortcutsWindow"
+        Title="Keyboard shortcuts"
+        Icon="/Assets/ClearPlayer.ico"
+        Width="440" SizeToContent="Height" CanResize="False"
+        ShowInTaskbar="False" WindowStartupLocation="CenterOwner"
+        Background="{StaticResource ClearChromeBrush}">
+  <StackPanel Margin="20,14,20,16" Spacing="12">
+    <ItemsControl x:Name="ShortcutList">
+      <ItemsControl.ItemTemplate>
+        <DataTemplate x:DataType="app:Shortcut">
+          <Grid ColumnDefinitions="*,Auto" Margin="0,4">
+            <TextBlock Text="{Binding Action}" VerticalAlignment="Center" />
+            <Border Grid.Column="1" Background="#FF24262B" CornerRadius="5" Padding="7,2" Margin="16,0,0,0">
+              <TextBlock Text="{Binding Keys}" FontSize="12" Foreground="{StaticResource ClearSecondaryTextBrush}" />
+            </Border>
+          </Grid>
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+    <Button x:Name="CloseButton" Content="Close" HorizontalAlignment="Right" MinWidth="80"
+            HorizontalContentAlignment="Center" IsDefault="True" IsCancel="True" Click="OnCloseClick" />
+  </StackPanel>
+</Window>

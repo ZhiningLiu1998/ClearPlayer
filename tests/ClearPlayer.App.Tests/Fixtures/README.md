@@ -1,0 +1,39 @@
+`playback.mp4` is a 24-second synthetic H.264/AAC fixture generated for this
+project. The audio track is silent. It contains no third-party footage.
+
+Regenerate it with FFmpeg:
+
+```sh
+ffmpeg -f lavfi -i testsrc2=size=320x180:rate=12 \
+  -f lavfi -i anullsrc=channel_layout=stereo:sample_rate=44100 \
+  -t 24 -c:v libx264 -profile:v baseline -pix_fmt yuv420p -crf 32 \
+  -preset medium -c:a aac -b:a 32k -movflags +faststart \
+  -metadata title="ClearPlayer generated smoke fixture" playback.mp4
+```
+
+The Windows subtitle check reuses the 60-second black H.264 video in
+[`ClearPlayer.Core.Tests/Fixtures`](../../ClearPlayer.Core.Tests/Fixtures/README.md).
+Its plain background lets the desktop test distinguish actual subtitle text
+from the video picture; its regeneration command is documented there.
+
+The Windows smoke test extracts the portable ZIP into a temporary directory,
+opens this file in the executable, and checks changing video pixels. It pauses
+and resumes through both the accessible playback button and real keyboard input
+after clicking the native video surface. It also verifies full-screen controls
+hide and return after actual pointer movement, then leaves full screen.
+
+Separate task-owned Windows Forms windows provide an ordinary file-drop
+receiver and an OLE file-drag source. Actual mouse input drags generated files
+to that control receiver, the native video area, and the playlist. Assertions
+check the received path, changing video frames, appended queue contents, and
+the newly selected external subtitle in the accessible track menu. A single
+0–59 second cue must appear in the actual video, disappear after selecting
+Off, and return after selecting the same track without a seek. Cropped images
+and bright-pixel counts are retained; restored text must match the initially
+visible text. Track selection alone cannot pass this check. The test
+does not invoke the application's drop handler directly. A failed control
+receiver records application dragging as unverified and fails the smoke test.
+
+The application must close normally with exit code zero. The extracted package
+is removed after the processes have exited; input records, screenshots, process
+logs, and structured results remain in the validation artifact.

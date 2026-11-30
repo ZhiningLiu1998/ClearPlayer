@@ -1,0 +1,508 @@
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Automation.Peers;
+using Avalonia.Automation.Provider;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Headless.XUnit;
+using Avalonia.Input;
+using Avalonia.Input.Raw;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using ClearPlayer.Core;
+using Xunit;
+
+namespace ClearPlayer.App.Tests;
+
+public sealed class MainWindowTests
+{
+    [AvaloniaFact]
+    public void LocalFileOpensAndPlaybackButtonPausesAndResumes()
+    {
+        using var session = new WindowSession();
+        var path = session.CreateFile("short clip 短片.mp4");
+
+        session.Window.OpenFiles([path]);
+        Flush();
+
+        Assert.Equal(path, Assert.Single(session.Engine.OpenedPaths));
+        Assert.True(session.Engine.Snapshot.IsPlaying);
+        var play = Control<Button>(session.Window, "PlayPauseButton");
+        Assert.False(string.IsNullOrWhiteSpace(AutomationProperties.GetName(play)));
+        Click(play);
+        Assert.Equal(1, session.Engine.PauseCalls);
+        Assert.False(session.Engine.Snapshot.IsPlaying);
+        Click(play);
+        Assert.Equal(1, session.Engine.PlayCalls);
+        Assert.True(session.Engine.Snapshot.IsPlaying);
+        SaveScreenshot(session.Window, "playback-controls");
+    }
+
+    [AvaloniaFact]
+    public void MissingFileDoesNotReachEngineAndAValidFileCanBeOpenedAfterwards()
+    {
+        using var session = new WindowSession();
+        session.Window.OpenFiles([Path.Combine(session.Directory, "missing.mp4")]);
+        Flush();
+        Assert.Empty(session.Engine.OpenedPaths);
+
+        var path = session.CreateFile("valid.mp4");
+        session.Window.OpenFiles([path]);
+        Flush();
+
+        Assert.Equal(path, Assert.Single(session.Engine.OpenedPaths));
+        Assert.True(session.Engine.Snapshot.IsPlaying);
+    }
+
+    [AvaloniaFact]
+    public void AnOpenFailureIsVisibleAndTheNextOpenRecovers()
+    {
+        using var session = new WindowSession();
+        var path = session.CreateFile("valid.mp4");
+        const string message = "This file is no longer available.";
+        session.Engine.OpenException = new IOException(message);
+
+        session.Window.OpenFiles([path]);
+        Flush();
+
+        AssertVisibleText(session.Window, message);
+        session.Engine.OpenException = null;
+        session.Window.OpenFiles([path]);
+        Flush();
+        Assert.True(session.Engine.Snapshot.IsPlaying);
+        Assert.DoesNotContain(session.Window.GetVisualDescendants().OfType<TextBlock>(),
+            block => block.Text?.Contains(message, StringComparison.Ordinal) == true &&
+                     block.IsVisible && block.GetVisualAncestors().All(ancestor => ancestor.IsVisible));
+    }
+
+    [AvaloniaFact]
+    public async Task ABackgroundPlaybackErrorIsShownWithoutBreakingControls()
+    {
+        using var session = new WindowSession();
+        session.Window.OpenFiles([session.CreateFile("valid.mp4")]);
+        Flush();
+        const string message = "The video could not be decoded.";
+
+        await Task.Run(() => session.Engine.RaiseError(message));
+        Flush();
+
+        AssertVisibleText(session.Window, message);
+        session.Engine.Update(session.Engine.Snapshot with { PositionMs = 1_000 });
+        Flush();
+        AssertVisibleText(session.Window, message);
+        Click(Control<Button>(session.Window, "PlayPauseButton"));
+        Assert.False(session.Engine.Snapshot.IsPlaying);
+    }
+
+    [AvaloniaFact]
+    public void KeyboardCanMuteSeekAndLeaveFullscreen()
+    {
+        using var session = new WindowSession();
+        session.Window.OpenFiles([session.CreateFile("keyboard.mp4")]);
+        Flush();
+        session.Window.Focus();
+
+        KeyTap(session.Window, PhysicalKey.M);
+        Assert.True(session.Engine.Snapshot.IsMuted);
+        KeyTap(session.Window, PhysicalKey.M);
+        Assert.False(session.Engine.Snapshot.IsMuted);
+
+        KeyTap(session.Window, PhysicalKey.ArrowRight);
+        Assert.True(session.Engine.Snapshot.PositionMs > 0);
+        KeyTap(session.Window, PhysicalKey.ArrowLeft);
+        Assert.Equal(0, session.Engine.Snapshot.PositionMs);
+
+        KeyTap(session.Window, PhysicalKey.F);
+        Assert.Equal(WindowState.FullScreen, session.Window.WindowState);
+        KeyTap(session.Window, PhysicalKey.Escape);
+        Assert.Equal(WindowState.Normal, session.Window.WindowState);
+    }
+
+    [AvaloniaFact]
+    public void PlaylistButtonsAndKeyboardNavigateTheOpenedFiles()
+    {
+        using var session = new WindowSession();
+        var first = session.CreateFile("first.mp4");
+        var second = session.CreateFile("second.mkv");
+        session.Window.OpenFiles([first, second]);
+        Flush();
+
+        Click(Control<Button>(session.Window, "NextButton"));
+        Assert.Equal(second, session.Engine.Snapshot.Path);
+        KeyTap(session.Window, PhysicalKey.P);
+        Assert.Equal(first, session.Engine.Snapshot.Path);
+        Assert.Equal(new[] { first, second, first }, session.Engine.OpenedPaths);
+
+        Click(Control<Button>(session.Window, "PlaylistButton"));
+        var playlist = Control<ListBox>(session.Window, "PlaylistList");
+        Assert.Equal(2, playlist.Items.Count);
+        Click(Control<Button>(session.Window, "ClearPlaylistButton"));
+        Assert.Empty(playlist.Items);
+        Assert.True(session.Engine.StopCalls > 0);
+    }
+
+    [AvaloniaFact]
+    public void ChangingPlaybackKeepsPlaylistKeyboardFocusAndArrowKeysDoNotChangeVolume()
+    {
+        using var session = new WindowSession();
+        var first = session.CreateFile("first.mp4");
+        var second = session.CreateFile("second.mp4");
+        var third = session.CreateFile("third.mp4");
+        session.Window.OpenFiles([first, second, third]);
+        Flush();
+        Click(Control<Button>(session.Window, "PlaylistButton"));
+        var playlist = Control<ListBox>(session.Window, "PlaylistList");
+        Click(Assert.IsType<ListBoxItem>(playlist.ContainerFromIndex(0)));
+        Assert.True(playlist.IsKeyboardFocusWithin);
+        var volume = session.Engine.Snapshot.Volume;
+
+        KeyTap(session.Window, PhysicalKey.N);
+        Assert.Equal(second, session.Engine.Snapshot.Path);
+        Assert.True(playlist.IsKeyboardFocusWithin);
+        var selected = playlist.SelectedIndex;
+        KeyTap(session.Window, PhysicalKey.ArrowDown);
+        Assert.Equal(Math.Min(selected + 1, playlist.ItemCount - 1), playlist.SelectedIndex);
+        Assert.Equal(volume, session.Engine.Snapshot.Volume);
+
+        KeyTap(session.Window, PhysicalKey.P);
+        Assert.Equal(first, session.Engine.Snapshot.Path);
+        Assert.True(playlist.IsKeyboardFocusWithin);
+        selected = playlist.SelectedIndex;
+        KeyTap(session.Window, PhysicalKey.ArrowUp);
+        Assert.Equal(Math.Max(0, selected - 1), playlist.SelectedIndex);
+        Assert.Equal(volume, session.Engine.Snapshot.Volume);
+    }
+
+    [AvaloniaFact]
+    public void AFolderOpensItsMediaFilesInNaturalOrder()
+    {
+        using var session = new WindowSession();
+        var later = session.CreateFile("Episode 10.mp4");
+        var first = session.CreateFile("Episode 2.mp4");
+        session.CreateFile("notes.txt");
+
+        session.Window.OpenFiles([session.Directory]);
+        Flush();
+
+        Assert.Equal(first, session.Engine.Snapshot.Path);
+        Click(Control<Button>(session.Window, "NextButton"));
+        Assert.Equal(later, session.Engine.Snapshot.Path);
+        Assert.Equal(2, Control<ListBox>(session.Window, "PlaylistList").Items.Count);
+    }
+
+    [AvaloniaFact]
+    public void OpeningASubtitleAddsItToTheCurrentMedia()
+    {
+        using var session = new WindowSession();
+        var media = session.CreateFile("subtitles.mp4");
+        var subtitle = session.CreateFile("captions.srt");
+        session.Window.OpenFiles([media]);
+        Flush();
+
+        session.Window.OpenFiles([subtitle]);
+        Flush();
+
+        Assert.Equal(subtitle, Assert.Single(session.Engine.SubtitlePaths));
+        Assert.Equal(media, session.Engine.Snapshot.Path);
+        Assert.Single(session.Engine.OpenedPaths);
+    }
+
+    [AvaloniaFact]
+    public void SavedPlaybackResumesAndStartOverReturnsToTheBeginning()
+    {
+        using var session = new WindowSession();
+        var media = session.CreateFile("resume.mp4");
+        session.History.Save(media, 30_000, 120_000);
+
+        session.Window.OpenFiles([media]);
+        Flush();
+
+        Assert.Equal(30_000, session.Engine.Snapshot.PositionMs);
+        AssertVisibleText(session.Window, "Resumed at 0:30");
+        Click(Control<Button>(session.Window, "MessageActionButton"));
+        Assert.Equal(0, session.Engine.Snapshot.PositionMs);
+        Assert.Equal(new long[] { 30_000, 0 }, session.Engine.SeekPositions);
+    }
+
+    [AvaloniaFact]
+    public void SpacePausesAndResumesThroughTheKeyboard()
+    {
+        using var session = new WindowSession();
+        session.Window.OpenFiles([session.CreateFile("space.mp4")]);
+        Flush();
+        session.Window.Focus();
+
+        KeyTap(session.Window, PhysicalKey.Space);
+        Assert.False(session.Engine.Snapshot.IsPlaying);
+        KeyTap(session.Window, PhysicalKey.Space);
+        Assert.True(session.Engine.Snapshot.IsPlaying);
+    }
+
+    [AvaloniaFact]
+    public void VolumeSliderAndMuteButtonControlTheEngine()
+    {
+        using var session = new WindowSession();
+        session.Window.OpenFiles([session.CreateFile("volume.mp4")]);
+        Flush();
+
+        Control<Slider>(session.Window, "VolumeSlider").Value = 37;
+        Flush();
+        Assert.Equal(37, session.Engine.Snapshot.Volume);
+        Click(Control<Button>(session.Window, "MuteButton"));
+        Assert.True(session.Engine.Snapshot.IsMuted);
+        Click(Control<Button>(session.Window, "MuteButton"));
+        Assert.False(session.Engine.Snapshot.IsMuted);
+    }
+
+    [AvaloniaFact]
+    public void ClickingTheSeekBarSeeksWithinTheMedia()
+    {
+        using var session = new WindowSession();
+        session.Window.OpenFiles([session.CreateFile("seek.mp4")]);
+        Flush();
+        var seek = Control<Slider>(session.Window, "SeekSlider");
+        var origin = seek.TranslatePoint(default, session.Window);
+        Assert.NotNull(origin);
+        var point = origin.Value + new Vector(seek.Bounds.Width * 0.7, seek.Bounds.Height * 0.5);
+
+        session.Window.MouseDown(point, MouseButton.Left);
+        session.Window.MouseUp(point, MouseButton.Left);
+        Flush();
+
+        Assert.NotEmpty(session.Engine.SeekPositions);
+        Assert.InRange(session.Engine.Snapshot.PositionMs, 60_000, 105_000);
+    }
+
+    [AvaloniaFact]
+    public void KeyboardChangesSpeedAndCyclesAvailableTracks()
+    {
+        using var session = new WindowSession();
+        session.Window.OpenFiles([session.CreateFile("tracks.mp4")]);
+        Flush();
+        session.Window.Focus();
+
+        KeyTap(session.Window, PhysicalKey.BracketRight);
+        Assert.True(session.Engine.Snapshot.Rate > 1);
+        KeyTap(session.Window, PhysicalKey.Equal);
+        Assert.Equal(1, session.Engine.Snapshot.Rate);
+        KeyTap(session.Window, PhysicalKey.B);
+        Assert.Equal(2, session.Engine.Snapshot.AudioTrackId);
+        KeyTap(session.Window, PhysicalKey.V);
+        Assert.Equal(3, session.Engine.Snapshot.SubtitleTrackId);
+        KeyTap(session.Window, PhysicalKey.V);
+        Assert.Equal(-1, session.Engine.Snapshot.SubtitleTrackId);
+    }
+
+    [AvaloniaFact]
+    public void TrackMenuRendersAndClickingOptionsUpdatesTheEngineAndAccessibleSelection()
+    {
+        using var session = new WindowSession();
+        session.Window.OpenFiles([session.CreateFile("track-menu.mp4")]);
+        Flush();
+        var button = Control<Button>(session.Window, "TracksButton");
+
+        Click(button);
+        var items = VisibleMenuItems(button);
+        Assert.Equal(new[] { "Audio", "English", "Commentary", "Subtitles", "Off", "English", "Add subtitle file…" },
+            items.Select(item => item.Header?.ToString()));
+        Assert.Equal(ToggleState.On, MenuChoiceState(items, "Audio", "English"));
+        Assert.Equal(ToggleState.Off, MenuChoiceState(items, "Audio", "Commentary"));
+        Assert.Equal(ToggleState.On, MenuChoiceState(items, "Subtitles", "Off"));
+
+        Click(items.Single(item => item.GroupName == "Audio" && Equals(item.Header, "Commentary")));
+        Assert.Equal(2, session.Engine.Snapshot.AudioTrackId);
+        Click(button);
+        items = VisibleMenuItems(button);
+        Assert.Equal(ToggleState.On, MenuChoiceState(items, "Audio", "Commentary"));
+        Assert.Equal(ToggleState.Off, MenuChoiceState(items, "Audio", "English"));
+
+        Click(items.Single(item => item.GroupName == "Subtitles" && Equals(item.Header, "English")));
+        Assert.Equal(3, session.Engine.Snapshot.SubtitleTrackId);
+        Click(button);
+        items = VisibleMenuItems(button);
+        Assert.Equal(ToggleState.On, MenuChoiceState(items, "Subtitles", "English"));
+        Assert.Equal(ToggleState.Off, MenuChoiceState(items, "Subtitles", "Off"));
+        Click(items.Single(item => item.GroupName == "Subtitles" && Equals(item.Header, "Off")));
+        Assert.Equal(-1, session.Engine.Snapshot.SubtitleTrackId);
+    }
+
+    [AvaloniaFact]
+    public void SpeedMenuRendersAndRetainsTheSelectedRateWhenReopened()
+    {
+        using var session = new WindowSession();
+        session.Window.OpenFiles([session.CreateFile("speed-menu.mp4")]);
+        Flush();
+        var button = Control<Button>(session.Window, "SpeedButton");
+
+        Click(button);
+        var items = VisibleMenuItems(button);
+        Assert.Contains(items, item => Equals(item.Header, "1× (normal)"));
+        var faster = Assert.Single(items, item => item.Tag is float rate && rate == 1.5f);
+        Click(faster);
+        Assert.Equal(1.5f, session.Engine.Snapshot.Rate);
+        Click(button);
+        items = VisibleMenuItems(button);
+        Assert.Equal(ToggleState.On, MenuChoiceState(items, "Speed", "1.5×"));
+        Assert.Equal(ToggleState.Off, MenuChoiceState(items, "Speed", "1× (normal)"));
+        Assert.IsType<MenuFlyout>(button.Flyout).Hide();
+        Flush();
+    }
+
+    [AvaloniaFact]
+    public void CompactModeCanBeEnabledAndDisabled()
+    {
+        using var session = new WindowSession();
+        Click(Control<Button>(session.Window, "CompactButton"));
+        Assert.True(session.Window.Topmost);
+        Click(Control<Button>(session.Window, "CompactButton"));
+        Assert.False(session.Window.Topmost);
+    }
+
+    [AvaloniaFact]
+    public void EssentialControlsFitAndHaveAccessibleNamesAtMinimumWindowSize()
+    {
+        using var session = new WindowSession();
+        session.Window.Width = session.Window.MinWidth;
+        session.Window.Height = session.Window.MinHeight;
+        session.Window.OpenFiles([session.CreateFile("small-window.mp4")]);
+        Flush();
+
+        foreach (var name in new[]
+                 {
+                     "PlayPauseButton", "PreviousButton", "NextButton", "MuteButton",
+                     "SeekSlider", "SpeedButton", "TracksButton",
+                     "PlaylistButton", "CompactButton", "FullscreenButton"
+                 })
+        {
+            var control = Control<Avalonia.Controls.Control>(session.Window, name);
+            var origin = control.TranslatePoint(default, session.Window);
+            Assert.NotNull(origin);
+            Assert.True(control.IsVisible && control.GetVisualAncestors().All(ancestor => ancestor.IsVisible),
+                $"{name} is hidden at the minimum window size.");
+            Assert.True(control.Bounds.Width > 0 && control.Bounds.Height > 0, $"{name} has no usable bounds.");
+            Assert.InRange(origin.Value.X, 0, session.Window.ClientSize.Width - control.Bounds.Width);
+            Assert.InRange(origin.Value.Y, 0, session.Window.ClientSize.Height - control.Bounds.Height);
+            Assert.False(string.IsNullOrWhiteSpace(AutomationProperties.GetName(control)), $"{name} has no accessible name.");
+        }
+        var volume = session.Engine.Snapshot.Volume;
+        session.Window.Focus();
+        KeyTap(session.Window, PhysicalKey.ArrowDown);
+        Assert.Equal(Math.Max(0, volume - 5), session.Engine.Snapshot.Volume);
+        SaveScreenshot(session.Window, "minimum-window");
+    }
+
+    [AvaloniaFact]
+    public void ClosingTheWindowReleasesTheEngine()
+    {
+        using var session = new WindowSession();
+        session.Window.OpenFiles([session.CreateFile("close.mp4")]);
+        Flush();
+
+        session.Window.Close();
+        Flush();
+
+        Assert.Equal(1, session.Engine.DisposeCalls);
+    }
+
+    private static T Control<T>(MainWindow window, string name) where T : Avalonia.Controls.Control =>
+        window.FindControl<T>(name) ?? throw new Xunit.Sdk.XunitException($"Missing control: {name}");
+
+    private static void Click(Avalonia.Controls.Control control)
+    {
+        Assert.True(control.IsEnabled);
+        var window = TopLevel.GetTopLevel(control);
+        Assert.NotNull(window);
+        var origin = control.TranslatePoint(default, window);
+        Assert.NotNull(origin);
+        var point = origin.Value + new Vector(control.Bounds.Width / 2, control.Bounds.Height / 2);
+        window.MouseDown(point, MouseButton.Left);
+        window.MouseUp(point, MouseButton.Left);
+        Flush();
+    }
+
+    private static MenuItem[] VisibleMenuItems(Button button)
+    {
+        var menu = Assert.IsType<MenuFlyout>(button.Flyout);
+        Assert.True(menu.IsOpen);
+        var items = menu.Items.OfType<MenuItem>().ToArray();
+        Assert.NotEmpty(items);
+        foreach (var item in items)
+        {
+            Assert.NotNull(TopLevel.GetTopLevel(item));
+            Assert.True(item.IsVisible && item.GetVisualAncestors().All(ancestor => ancestor.IsVisible));
+            Assert.True(item.Bounds.Width > 0 && item.Bounds.Height > 0, $"Menu item '{item.Header}' has no visible bounds.");
+            var peer = ControlAutomationPeer.CreatePeerForElement(item);
+            Assert.NotNull(peer);
+            Assert.Equal(AutomationControlType.MenuItem, peer.GetAutomationControlType());
+            Assert.Equal(item.Header?.ToString(), peer.GetName());
+        }
+        return items;
+    }
+
+    private static ToggleState MenuChoiceState(IEnumerable<MenuItem> items, string group, string header)
+    {
+        var item = Assert.Single(items, item => item.GroupName == group && Equals(item.Header, header));
+        return Assert.IsAssignableFrom<IToggleProvider>(ControlAutomationPeer.CreatePeerForElement(item)).ToggleState;
+    }
+
+    private static void KeyTap(Window window, PhysicalKey key)
+    {
+        window.KeyPressQwerty(key, RawInputModifiers.None);
+        window.KeyReleaseQwerty(key, RawInputModifiers.None);
+        Flush();
+    }
+
+    private static void AssertVisibleText(Window window, string text) =>
+        Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(),
+            block => block.Text?.Contains(text, StringComparison.Ordinal) == true &&
+                     block.IsVisible && block.GetVisualAncestors().All(ancestor => ancestor.IsVisible));
+
+    private static void SaveScreenshot(Window window, string name)
+    {
+        var directory = Environment.GetEnvironmentVariable("CLEARPLAYER_TEST_ARTIFACTS") ??
+                        Path.Combine(AppContext.BaseDirectory, "TestResults", "ui");
+        System.IO.Directory.CreateDirectory(directory);
+        using var bitmap = window.CaptureRenderedFrame();
+        Assert.NotNull(bitmap);
+        bitmap.Save(Path.Combine(directory, name + ".png"));
+    }
+
+    private static void Flush()
+    {
+        Dispatcher.UIThread.RunJobs();
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        Dispatcher.UIThread.RunJobs();
+    }
+
+    private sealed class WindowSession : IDisposable
+    {
+        public string Directory { get; } = Path.Combine(
+            Path.GetTempPath(), "ClearPlayer UI " + Guid.NewGuid().ToString("N"));
+        public FakePlayerEngine Engine { get; } = new();
+        public PlaybackHistory History { get; }
+        public MainWindow Window { get; }
+
+        public WindowSession()
+        {
+            System.IO.Directory.CreateDirectory(Directory);
+            History = new PlaybackHistory(Path.Combine(Directory, "history.json"));
+            Window = new MainWindow(Engine, History);
+            Window.Show();
+            Flush();
+        }
+
+        public string CreateFile(string name)
+        {
+            var path = Path.Combine(Directory, name);
+            File.WriteAllText(path, "A fake engine does not decode this file.");
+            return path;
+        }
+
+        public void Dispose()
+        {
+            Window.Close();
+            Flush();
+            System.IO.Directory.Delete(Directory, recursive: true);
+        }
+    }
+}

@@ -1,0 +1,10 @@
+**/bin/
+**/obj/
+.artifacts/
+artifacts/
+TestResults/
+.vs/
+.idea/
+*.user
+*.suo
+/ClearPlayer/history.json*

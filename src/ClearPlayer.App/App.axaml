@@ -1,0 +1,135 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="using:ClearPlayer.App.Controls"
+             x:Class="ClearPlayer.App.App"
+             Name="ClearPlayer"
+             RequestedThemeVariant="Dark">
+  <Application.Resources>
+    <Color x:Key="ClearAccentColor">#FF4C8DFF</Color>
+    <SolidColorBrush x:Key="ClearAccentBrush" Color="#FF4C8DFF" />
+    <SolidColorBrush x:Key="ClearTextBrush" Color="#FFECEDEF" />
+    <SolidColorBrush x:Key="ClearSecondaryTextBrush" Color="#FFA3A6AD" />
+    <SolidColorBrush x:Key="ClearMutedTextBrush" Color="#FF767A82" />
+    <SolidColorBrush x:Key="ClearChromeBrush" Color="#FF141518" />
+    <SolidColorBrush x:Key="ClearPanelBrush" Color="#FF111215" />
+    <SolidColorBrush x:Key="ClearDividerBrush" Color="#FF24262B" />
+
+    <!-- 24 x 24 icon geometry. Data is stroked; FillData is filled. -->
+    <StreamGeometry x:Key="IconPlay">M8,5 L19,12 L8,19 Z</StreamGeometry>
+    <StreamGeometry x:Key="IconPause">M7,5 H10 V19 H7 Z M14,5 H17 V19 H14 Z</StreamGeometry>
+    <StreamGeometry x:Key="IconPrevious">M18,6 L9.5,12 L18,18 Z M6,6 H8 V18 H6 Z</StreamGeometry>
+    <StreamGeometry x:Key="IconNext">M6,6 L14.5,12 L6,18 Z M16,6 H18 V18 H16 Z</StreamGeometry>
+    <StreamGeometry x:Key="IconSpeaker">M3.5,9 H7 L11.5,5 V19 L7,15 H3.5 Z</StreamGeometry>
+    <StreamGeometry x:Key="IconVolumeHigh">M15,9 A4.2,4.2 0 0 1 15,15 M17.8,6.2 A8.2,8.2 0 0 1 17.8,17.8</StreamGeometry>
+    <StreamGeometry x:Key="IconVolumeLow">M15,9 A4.2,4.2 0 0 1 15,15</StreamGeometry>
+    <StreamGeometry x:Key="IconVolumeMuted">M15.5,9.5 L20.5,14.5 M20.5,9.5 L15.5,14.5</StreamGeometry>
+    <StreamGeometry x:Key="IconFullscreen">M4,9 V5.5 A1.5,1.5 0 0 1 5.5,4 H9 M15,4 H18.5 A1.5,1.5 0 0 1 20,5.5 V9 M20,15 V18.5 A1.5,1.5 0 0 1 18.5,20 H15 M9,20 H5.5 A1.5,1.5 0 0 1 4,18.5 V15</StreamGeometry>
+    <StreamGeometry x:Key="IconExitFullscreen">M9,4 V7.5 A1.5,1.5 0 0 1 7.5,9 H4 M20,9 H16.5 A1.5,1.5 0 0 1 15,7.5 V4 M15,20 V16.5 A1.5,1.5 0 0 1 16.5,15 H20 M4,15 H7.5 A1.5,1.5 0 0 1 9,16.5 V20</StreamGeometry>
+    <StreamGeometry x:Key="IconPlaylistLines">M4,6.5 H20 M4,12 H20 M4,17.5 H11</StreamGeometry>
+    <StreamGeometry x:Key="IconPlaylistMark">M14.5,14.5 L20,17.5 L14.5,20.5 Z</StreamGeometry>
+    <StreamGeometry x:Key="IconFrame">M5,5 H19 A2,2 0 0 1 21,7 V17 A2,2 0 0 1 19,19 H5 A2,2 0 0 1 3,17 V7 A2,2 0 0 1 5,5 Z</StreamGeometry>
+    <StreamGeometry x:Key="IconMiniWindow">M12.5,12 H18 V16 H12.5 Z</StreamGeometry>
+    <StreamGeometry x:Key="IconSubtitles">M5,5 H19 A2,2 0 0 1 21,7 V17 A2,2 0 0 1 19,19 H5 A2,2 0 0 1 3,17 V7 A2,2 0 0 1 5,5 Z M7,12.5 H10 M12.5,12.5 H17 M7,15.5 H14 M16.5,15.5 H17</StreamGeometry>
+    <StreamGeometry x:Key="IconAdd">M12,5 V19 M5,12 H19</StreamGeometry>
+    <StreamGeometry x:Key="IconTrash">M4.5,7 H19.5 M9.5,7 V5.5 A1,1 0 0 1 10.5,4.5 H13.5 A1,1 0 0 1 14.5,5.5 V7 M6.5,7 L7.5,18.5 A1.5,1.5 0 0 0 9,20 H15 A1.5,1.5 0 0 0 16.5,18.5 L17.5,7</StreamGeometry>
+    <StreamGeometry x:Key="IconClose">M6.5,6.5 L17.5,17.5 M17.5,6.5 L6.5,17.5</StreamGeometry>
+    <StreamGeometry x:Key="IconFolder">M3.5,7.5 A2,2 0 0 1 5.5,5.5 H9.5 L11.5,7.5 H18.5 A2,2 0 0 1 20.5,9.5 V16.5 A2,2 0 0 1 18.5,18.5 H5.5 A2,2 0 0 1 3.5,16.5 Z</StreamGeometry>
+    <StreamGeometry x:Key="IconInfo">M3,12 A9,9 0 1 1 21,12 A9,9 0 1 1 3,12 Z M12,11 V16.5 M12,7.5 L12,7.6</StreamGeometry>
+    <StreamGeometry x:Key="IconError">M3,12 A9,9 0 1 1 21,12 A9,9 0 1 1 3,12 Z M12,7 V13 M12,16.4 L12,16.5</StreamGeometry>
+  </Application.Resources>
+
+  <Application.Styles>
+    <FluentTheme>
+      <FluentTheme.Palettes>
+        <ColorPaletteResources x:Key="Dark" Accent="#FF4C8DFF" RegionColor="#FF141518" ErrorText="#FFFF7A7A" />
+      </FluentTheme.Palettes>
+    </FluentTheme>
+
+    <!-- Icon buttons used across the window. -->
+    <Style Selector="Button.icon, ToggleButton.icon">
+      <Setter Property="Width" Value="36" />
+      <Setter Property="Height" Value="36" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Foreground" Value="{StaticResource ClearTextBrush}" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.icon /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.icon /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{StaticResource ClearTextBrush}" />
+    </Style>
+    <Style Selector="Button.icon:pointerover /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.icon:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#1FFFFFFF" />
+      <Setter Property="Foreground" Value="#FFFFFFFF" />
+    </Style>
+    <Style Selector="Button.icon:pressed /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.icon:pressed /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#2EFFFFFF" />
+      <Setter Property="Foreground" Value="#FFFFFFFF" />
+    </Style>
+    <Style Selector="ToggleButton.icon:checked /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#264C8DFF" />
+      <Setter Property="Foreground" Value="#FF7FADFF" />
+    </Style>
+    <Style Selector="ToggleButton.icon:checked:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#384C8DFF" />
+      <Setter Property="Foreground" Value="#FF9CC0FF" />
+    </Style>
+    <Style Selector="Button.icon:disabled /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.icon:disabled /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="#47FFFFFF" />
+    </Style>
+    <Style Selector="Button.icon c|Icon, ToggleButton.icon c|Icon">
+      <Setter Property="Width" Value="20" />
+      <Setter Property="Height" Value="20" />
+    </Style>
+    <Style Selector="Button.small">
+      <Setter Property="Width" Value="28" />
+      <Setter Property="Height" Value="28" />
+      <Setter Property="CornerRadius" Value="6" />
+    </Style>
+    <Style Selector="Button.small c|Icon">
+      <Setter Property="Width" Value="16" />
+      <Setter Property="Height" Value="16" />
+    </Style>
+
+    <!-- Text button that shows a value, such as the playback speed. -->
+    <Style Selector="Button.value">
+      <Setter Property="Width" Value="NaN" />
+      <Setter Property="MinWidth" Value="48" />
+      <Setter Property="Padding" Value="8,0" />
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+
+    <Style Selector="Button.link">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="6,3" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Foreground" Value="#FF7FADFF" />
+    </Style>
+    <Style Selector="Button.link /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="#FF7FADFF" />
+    </Style>
+    <Style Selector="Button.link:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#1A4C8DFF" />
+      <Setter Property="Foreground" Value="#FFA9C8FF" />
+    </Style>
+    <Style Selector="Button.link:pressed /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#2A4C8DFF" />
+    </Style>
+
+    <Style Selector="MenuItem.section">
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="MenuItem.section:disabled /template/ ContentPresenter#PART_HeaderPresenter">
+      <Setter Property="Foreground" Value="{StaticResource ClearMutedTextBrush}" />
+    </Style>
+  </Application.Styles>
+</Application>

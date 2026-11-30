@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/ClearPlayer.Core/ClearPlayer.Core.csproj" />
+    <Project Path="src/ClearPlayer.App/ClearPlayer.App.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/ClearPlayer.Core.Tests/ClearPlayer.Core.Tests.csproj" />
+    <Project Path="tests/ClearPlayer.App.Tests/ClearPlayer.App.Tests.csproj" />
+  </Folder>
+</Solution>
