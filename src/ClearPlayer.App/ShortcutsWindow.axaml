@@ -4,7 +4,7 @@
         x:Class="ClearPlayer.App.ShortcutsWindow"
         Title="Keyboard shortcuts"
         Icon="/Assets/ClearPlayer.ico"
-        Width="680" SizeToContent="Height" CanResize="False" CanMinimize="False"
+        Width="760" SizeToContent="Height" CanResize="False" CanMinimize="False"
         ShowInTaskbar="False" WindowStartupLocation="CenterOwner"
         Background="{StaticResource SurfaceBaseBrush}">
   <Window.Styles>

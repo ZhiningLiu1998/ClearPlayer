@@ -13,13 +13,13 @@ public partial class ShortcutsWindow : Window
     [
         new("Playback",
             new Shortcut("Play or pause", "Space"),
-            new Shortcut("Back or forward 5 seconds", "←", "→"),
-            new Shortcut("Back or forward 30 seconds", "Ctrl+←", "Ctrl+→"),
+            new Shortcut("Back or forward 5 seconds", "Left", "Right"),
+            new Shortcut("Back or forward 30 seconds", "Ctrl+Left", "Ctrl+Right"),
             new Shortcut("Slower or faster", "[", "]"),
             new Shortcut("Normal speed", "="),
             new Shortcut("Previous or next file", "P", "N", "PgUp", "PgDn")),
         new("Audio and subtitles",
-            new Shortcut("Volume up or down", "↑", "↓"),
+            new Shortcut("Volume up or down", "Up", "Down"),
             new Shortcut("Mute", "M"),
             new Shortcut("Next audio track", "B"),
             new Shortcut("Next subtitle track", "V"))

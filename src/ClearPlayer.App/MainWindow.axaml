@@ -81,6 +81,10 @@
     <Style Selector="Grid#Root.narrow Border#MessageBar">
       <Setter Property="Padding" Value="16,6,10,6" />
     </Style>
+    <!-- Set by style, not locally, so the drop state below can replace it. -->
+    <Style Selector="Border#PlaylistPanel">
+      <Setter Property="Background" Value="{StaticResource SurfaceSidebarBrush}" />
+    </Style>
     <Style Selector="Border#PlaylistPanel.drop">
       <Setter Property="Background" Value="{StaticResource SelectionBrush}" />
     </Style>
@@ -178,8 +182,7 @@
       </Panel>
 
       <Border x:Name="PlaylistPanel" Grid.Column="1" Width="280" IsVisible="False"
-              Background="{StaticResource SurfaceSidebarBrush}" BorderBrush="{StaticResource SeparatorBrush}"
-              BorderThickness="1,0,0,0">
+              BorderBrush="{StaticResource SeparatorBrush}" BorderThickness="1,0,0,0">
         <DockPanel>
           <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto,Auto" Height="44" Margin="16,0,8,0">
             <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">

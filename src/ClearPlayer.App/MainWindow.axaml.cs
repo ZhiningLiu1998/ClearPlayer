@@ -82,6 +82,7 @@ public partial class MainWindow : Window
     private bool _controlsCollapsed;
     private bool _dialogOpen;
     private bool _spaceDown;
+    private bool _playbackFailed;
     private WindowState _stateBeforeFullscreen = WindowState.Normal;
     private CompactRestore? _beforeCompact;
     private string? _tracksMenuKey;
@@ -226,6 +227,7 @@ public partial class MainWindow : Window
             return;
         SaveResumePosition();
         HideMessage();
+        _playbackFailed = false;
         _loadedPath = path;
         if (Try(() => _engine.Open(path)))
         {
@@ -485,8 +487,16 @@ public partial class MainWindow : Window
     private void OnEngineError(object? sender, string message) =>
         Dispatcher.UIThread.Post(() =>
         {
-            if (!_closed)
-                ShowMessage(message, MessageKind.Error);
+            if (_closed)
+                return;
+            ShowMessage(message, MessageKind.Error);
+            // A file that never started (no duration, not playing) is not marked as playing.
+            var snapshot = _engine.Snapshot;
+            if (_loadedPath is not null && !snapshot.IsPlaying && snapshot.DurationMs == 0)
+            {
+                _playbackFailed = true;
+                RefreshPlaylist();
+            }
         });
 
     private void ApplySnapshot(PlayerSnapshot snapshot)
@@ -582,7 +592,7 @@ public partial class MainWindow : Window
         var selected = PlaylistList.SelectedIndex;
         SyncEntries();
         for (var i = 0; i < _entries.Count; i++)
-            _entries[i].IsCurrent = _loadedPath is not null && i == _playlist.CurrentIndex;
+            _entries[i].IsCurrent = _loadedPath is not null && !_playbackFailed && i == _playlist.CurrentIndex;
 
         // The selection is the user's; the playing item has its own marker.
         var index = select ?? (selected < _entries.Count ? selected : -1);

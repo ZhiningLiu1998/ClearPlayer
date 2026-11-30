@@ -97,6 +97,47 @@ public sealed class MainWindowTests
     }
 
     [AvaloniaFact]
+    public async Task ADecoderFailureRemovesThePlayingMarkerAndOpeningAnotherFileRestoresIt()
+    {
+        using var session = new WindowSession();
+        var valid = session.CreateFile("valid.mp4");
+        var broken = session.CreateFile("broken.mp4");
+        session.Window.OpenFiles([valid, broken]);
+        Flush();
+        Click(Control<Button>(session.Window, "PlaylistButton"));
+        var playlist = Control<ListBox>(session.Window, "PlaylistList");
+
+        bool IsMarked(int index) => Assert.Single(
+            Assert.IsType<ListBoxItem>(playlist.ContainerFromIndex(index))
+                .GetVisualDescendants().OfType<Controls.Icon>()).IsVisible;
+
+        Assert.True(IsMarked(0));
+        Assert.False(IsMarked(1));
+        Click(Control<Button>(session.Window, "NextButton"));
+        Assert.Equal(broken, session.Engine.Snapshot.Path);
+        session.Engine.Update(session.Engine.Snapshot with
+        {
+            IsPlaying = false,
+            PositionMs = 0,
+            DurationMs = 0
+        });
+        const string message = "The video could not be decoded.";
+        await Task.Run(() => session.Engine.RaiseError(message));
+        Flush();
+
+        AssertVisibleText(session.Window, message);
+        Assert.False(IsMarked(0));
+        Assert.False(IsMarked(1));
+        SaveScreenshot(session.Window, "failed-file-without-playing-marker");
+
+        Click(Control<Button>(session.Window, "PreviousButton"));
+        Assert.Equal(valid, session.Engine.Snapshot.Path);
+        Assert.True(session.Engine.Snapshot.IsPlaying);
+        Assert.True(IsMarked(0));
+        Assert.False(IsMarked(1));
+    }
+
+    [AvaloniaFact]
     public void KeyboardCanMuteSeekAndLeaveFullscreen()
     {
         using var session = new WindowSession();
