@@ -6,7 +6,7 @@ param(
     [string] $ScriptCommit = '',
     [string] $ExpectedPackageCommit = '',
     [string] $PackageRunId = '',
-    [ValidateSet('full', 'file-picker', 'design-review')][string] $Scenario = 'full'
+    [ValidateSet('full', 'file-picker', 'design-review', 'frosted-glass')][string] $Scenario = 'full'
 )
 . (Join-Path $PSScriptRoot 'Build-Common.ps1')
 if (-not $IsWindows) { throw 'The desktop smoke test requires an interactive Windows x64 desktop.' }
@@ -293,11 +293,14 @@ function Close-ApplicationCleanly {
 . (Join-Path $PSScriptRoot 'Windows-SmokeState.ps1')
 . (Join-Path $PSScriptRoot 'Windows-SmokePicker.ps1')
 . (Join-Path $PSScriptRoot 'Windows-SmokeDesign.ps1')
+. (Join-Path $PSScriptRoot 'Windows-BackdropChecks.ps1')
+. (Join-Path $PSScriptRoot 'Windows-SmokeBackdrop.ps1')
 
 $temporary = Join-Path ([IO.Path]::GetTempPath()) "ClearPlayer-smoke-$([Guid]::NewGuid().ToString('N'))"
 $process = $null
 $stdoutTask = $null
 $stderrTask = $null
+$backdropSettingsSnapshot = if ($Scenario -eq 'frosted-glass') { Backup-BackdropSettings 'ClearPlayer' } else { $null }
 $dragHelpers = [Collections.Generic.List[object]]::new()
 $result = [ordered]@{
     startedUtc = [DateTimeOffset]::UtcNow.ToString('o')
@@ -361,6 +364,12 @@ try {
     $window = [Windows.Automation.AutomationElement]::FromHandle($process.MainWindowHandle)
     if ($Scenario -eq 'design-review') {
         Invoke-DesignReviewJourney
+        Close-ApplicationCleanly
+        $result.passed = $true
+        return
+    }
+    if ($Scenario -eq 'frosted-glass') {
+        Invoke-BackdropPlayerJourney
         Close-ApplicationCleanly
         $result.passed = $true
         return
@@ -724,11 +733,13 @@ try {
         if ($null -ne $stderrTask) { $stderrTask.GetAwaiter().GetResult() | Set-Content "$EvidenceDirectory/stderr.log" }
         $process.Dispose()
     }
-    if ($result.cleanupErrors.Count -gt 0) { $result.passed = $false }
+    try { Restore-BackdropSettings $backdropSettingsSnapshot }
+    catch { $result.cleanupErrors.Add("Appearance settings restoration: $_") }
     $result.finishedUtc = [DateTimeOffset]::UtcNow.ToString('o')
     try { Restore-DesignDisplay }
     catch { $result.cleanupErrors.Add("Display restoration: $_") }
-    $result | ConvertTo-Json -Depth 5 | Tee-Object -FilePath "$EvidenceDirectory/smoke-result.json" | Out-Host
+    if ($result.cleanupErrors.Count -gt 0) { $result.passed = $false }
+    $result | ConvertTo-Json -Depth 9 | Tee-Object -FilePath "$EvidenceDirectory/smoke-result.json" | Out-Host
     if (Test-Path $temporary) { Remove-Item $temporary -Recurse -Force }
     if ($result.cleanupErrors.Count -gt 0) {
         throw "Smoke-test fixture cleanup failed. See $EvidenceDirectory/smoke-result.json."

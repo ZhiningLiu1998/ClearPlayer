@@ -17,7 +17,9 @@ explains them. Each app keeps its own layout and the components only it has.
   `StaticResource`.
 - Values only one app needs stay in that app, named for their role (for example ClearPlayer's
   `SurfaceContentBrush`, ClearArchive's `FieldBrush`, `FolderBrush`, `DropZoneBrush`, `ScrimBrush`).
-- To change the standard, edit both copies of the resource file and this document the same way, then
+- The frosted window backdrop is `src/<App>.App/Appearance/WindowBackdrop.cs` (namespace
+  `Clear.Appearance`), also identical in both repositories; see "Window backdrop".
+- To change the standard, edit both copies of the shared files and this document the same way, then
   render both apps.
 
 ## Roles
@@ -132,10 +134,51 @@ shows them below the list. A one-click destructive action offers Undo in its ban
 28 px items with radius 6 and hairline separators; tooltips have radius 6. ClearPlayer marks the
 current choice with an `AccentTextBrush` checkmark and shows dimmed section titles.
 
+## Window backdrop
+
+An optional frosted glass shows the blurred windows and desktop behind a main window. It uses the
+system compositor through Avalonia's window transparency: acrylic on Windows 11 (build 22000 and
+later) and the behind-window effect view on macOS. There is no blur inside the app, no screen
+capture and no animation; dialogs stay opaque.
+
+- Chrome takes the frost, content does not: ClearPlayer's control bar (`GlassBaseBrush`) and playlist
+  (`GlassListBrush`); ClearArchive's toolbar and footer (`GlassBaseBrush`). The video canvas, the
+  file list, banners, cards, fields, menus and tooltips keep their opaque surfaces, and every state
+  keeps its usual token on top of the tint.
+- `WindowBackdrop.Attach(window, opaqueBackgroundKey, settings, policy)` in the window constructor
+  requests the blur and adds the `glass` class to the window only when the platform reports a blur
+  level. Styles under `:is(Window).glass` switch the chrome to the tints; a background they replace
+  must be set by a style, not locally.
+- Without frost the window is exactly the opaque design. That covers the switch turned off, full
+  screen, high contrast, Windows transparency effects turned off or macOS Reduce transparency turned
+  on, energy saver or Low Power Mode, a remote session, Windows 10, and any platform that does not
+  report a blur. Turning it off
+  removes the native effect (`Transparent` on Windows, `None` on macOS), and the fallback background
+  is the theme surface, never white.
+- The switch is one `ToggleButton.icon` named `FrostedGlassButton` with `IconFrostedGlass`;
+  `BindSwitch` gives it its name and state. It is hidden where the frost can never work (Windows 10,
+  a platform without blur) and disabled, with the reason as its tooltip, while a system setting turns
+  it off. The choice is on by default and saved per app in `%LOCALAPPDATA%\<App>\settings.json`
+  only when it changes. System settings are read at start, on activation, on theme or contrast
+  changes and, on Windows, on settings, power-saving and session messages; macOS picks up changes at
+  the next activation.
+
+| Key | Light | Dark |
+| --- | --- | --- |
+| `GlassBaseBrush` | `#EBF5F5F7` (92 %) | `#D9141416` (85 %) |
+| `GlassListBrush` | `#EBFFFFFF` (92 %) | `#E619191C` (90 %) |
+
+The tints are the lightest that keep, in the worst case (a white backdrop behind a dark window, a
+black one behind a light window, alpha compositing in sRGB), secondary text at 4.5:1 and the accent
+glyph of a toggled button at 3:1 also under its hover and pressed fills: secondary text on dark base
+4.63, dark list 5.13, light base 4.81, light list 5.23; toggled glyph under the pressed fill 3.89 dark
+and 3.05 light; primary text at rest 10.6 or more. `AccentTextBrush` text on a light tint over black stays
+below 4.5:1, so light frosted chrome carries accent only as glyphs.
+
 ## Small windows
 
 Small windows reduce spacing and hide secondary controls before anything else; every function stays
 reachable through a visible control or a shortcut. ClearPlayer below 600 px uses 12 px edges and
-28 px option buttons and hides the volume slider; the mini player also hides speed, audio and
-subtitles, and playlist (their keys still work). ClearArchive below 640 px hides the packed and
+28 px option buttons and hides the volume slider and the frosted glass switch (key G); the mini
+player also hides speed, audio and subtitles, and playlist (their keys still work). ClearArchive below 640 px hides the packed and
 modified columns, shortens the path and gives the overwrite option and the actions their own row.

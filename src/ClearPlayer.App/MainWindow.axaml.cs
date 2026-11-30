@@ -11,6 +11,7 @@ using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Clear.Appearance;
 using ClearPlayer.App.Controls;
 using ClearPlayer.Core;
 using VlcMediaPlayer = LibVLCSharp.Shared.MediaPlayer;
@@ -88,14 +89,22 @@ public partial class MainWindow : Window
     private string? _tracksMenuKey;
     private PixelPoint? _lastPointer;
 
-    public MainWindow() : this(new VlcPlayerEngine()) { }
+    public MainWindow() : this(new VlcPlayerEngine(), null, BackdropSettingsFile.ForApp("ClearPlayer")) { }
 
-    public MainWindow(IPlayerEngine engine, PlaybackHistory? history = null)
+    /// <summary>The frosted window backdrop and its switch state.</summary>
+    public WindowBackdrop Backdrop { get; }
+
+    /// <param name="backdropSettings">Where the frosted-glass choice is kept; null keeps it in memory only.</param>
+    /// <param name="backdropPolicy">System settings that allow the frost; null reads the operating system.</param>
+    public MainWindow(IPlayerEngine engine, PlaybackHistory? history = null,
+        IBackdropSettings? backdropSettings = null, IBackdropPolicy? backdropPolicy = null)
     {
         _engine = engine ?? throw new ArgumentNullException(nameof(engine));
         _history = history ?? new PlaybackHistory();
         InitializeComponent();
         DarkTitleBar.Apply(this);
+        Backdrop = WindowBackdrop.Attach(this, "SurfaceBaseBrush", backdropSettings, backdropPolicy);
+        Backdrop.BindSwitch(FrostedGlassButton);
 
         if (engine.NativePlayer is VlcMediaPlayer player)
             VideoView.MediaPlayer = player;
@@ -792,6 +801,7 @@ public partial class MainWindow : Window
     private void OnWindowStateChanged(WindowState oldState, WindowState newState)
     {
         var fullscreen = newState == WindowState.FullScreen;
+        Root.Classes.Set("fullscreen", fullscreen);
         if (fullscreen && oldState != WindowState.FullScreen)
         {
             _playlistBeforeFullscreen = _playlistOpen;
@@ -981,6 +991,9 @@ public partial class MainWindow : Window
                 break;
             case Key.T when none:
                 SetCompact(!_compact);
+                break;
+            case Key.G when none && Backdrop.Availability == BackdropAvailability.Available && !fullscreen:
+                Backdrop.Preferred = !Backdrop.Preferred;
                 break;
             case Key.O when ctrl:
                 _ = OpenWithPickerAsync();

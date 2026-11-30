@@ -31,7 +31,8 @@ public partial class ShortcutsWindow : Window
             new Shortcut("Full screen", "F", "F11", "Alt+Enter"),
             new Shortcut("Exit full screen", "Esc"),
             new Shortcut("Mini player, always on top", "T"),
-            new Shortcut("Playlist", "L")),
+            new Shortcut("Playlist", "L"),
+            new Shortcut("Frosted glass", "G")),
         new("File",
             new Shortcut("Open files", "Ctrl+O"),
             new Shortcut("Keyboard shortcuts", "F1"))

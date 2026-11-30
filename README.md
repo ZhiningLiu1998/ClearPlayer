@@ -15,6 +15,10 @@ It plays local files. There are no accounts, telemetry or ads.
   `%LOCALAPPDATA%\ClearPlayer\history.json`.
 - Full screen, where the controls hide while a video plays and return when the pointer moves in the
   window, and a mini player that stays on top of other windows.
+- Frosted glass on Windows 11: the control bar and playlist show a blurred view of what is behind the
+  window. It is on by default; turn it off with the frosted glass button or G. The window stays
+  opaque in full screen, in high contrast, with energy saver, in a remote session and when Windows
+  transparency effects are off.
 
 ## Keyboard shortcuts
 
@@ -34,6 +38,7 @@ It plays local files. There are no accounts, telemetry or ads.
 | Exit full screen | Esc |
 | Mini player, always on top | T |
 | Playlist | L |
+| Frosted glass on or off | G |
 | Open files | Ctrl+O |
 | Keyboard shortcuts | F1 |
 

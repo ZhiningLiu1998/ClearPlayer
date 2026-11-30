@@ -122,6 +122,10 @@ function Set-DesignWindowSize {
 
 function Save-DesignLayout {
     param([string] $Name)
+    if (('ClearBackdropFixture' -as [type]) -and [ClearBackdropFixture]::IsRunning) {
+        [ClearBackdropFixture]::PlaceBehind($process.MainWindowHandle)
+        Start-Sleep -Milliseconds 100
+    }
     $rect = [ClearPlayerSmokeWindow+Rect]::new()
     if (-not [ClearPlayerSmokeWindow]::GetWindowRect($process.MainWindowHandle, [ref] $rect)) {
         throw 'Cannot measure the application window.'
@@ -135,7 +139,7 @@ function Save-DesignLayout {
     $controls = @(
         foreach ($id in @(
             'PreviousButton', 'PlayPauseButton', 'NextButton', 'MuteButton', 'VolumeSlider',
-            'SeekSlider', 'SpeedButton', 'TracksButton', 'PlaylistButton', 'CompactButton',
+            'SeekSlider', 'SpeedButton', 'TracksButton', 'PlaylistButton', 'FrostedGlassButton', 'CompactButton',
             'FullscreenButton', 'MoreButton', 'TimeText', 'DurationText'
         )) {
             $control = Find-VisibleAppControl $id
@@ -205,12 +209,15 @@ function Get-DesignPlaylistItems {
 }
 
 function Invoke-DesignReviewJourney {
+    param([switch] $ReuseDisplay)
+    $existingDisplay = if ($ReuseDisplay) { $result.designReview.display } else { $null }
     $result.designReview = [ordered]@{
         status = 'running'
         states = [Collections.Generic.List[object]]::new()
         visualVerdict = 'Independent review of the captured images is required.'
     }
-    Initialize-DesignDisplay
+    if ($ReuseDisplay) { $result.designReview.display = $existingDisplay }
+    else { Initialize-DesignDisplay }
     Focus-Application
     Set-DesignWindowSize 1040 640
     Save-DesignLayout 'design-01-empty'

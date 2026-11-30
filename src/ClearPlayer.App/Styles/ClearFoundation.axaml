@@ -33,6 +33,8 @@
           <SolidColorBrush x:Key="PushPressedBrush" Color="#ECECEF" />
           <SolidColorBrush x:Key="PushBorderBrush" Color="#24000000" />
           <SolidColorBrush x:Key="DisabledBorderBrush" Color="#1F000000" />
+          <SolidColorBrush x:Key="GlassBaseBrush" Color="#EBF5F5F7" />
+          <SolidColorBrush x:Key="GlassListBrush" Color="#EBFFFFFF" />
           <StaticResource x:Key="MenuFlyoutPresenterBackground" ResourceKey="SurfaceElevatedBrush" />
           <StaticResource x:Key="MenuFlyoutPresenterBorderBrush" ResourceKey="ElevatedBorderBrush" />
           <StaticResource x:Key="MenuFlyoutItemBackgroundPointerOver" ResourceKey="FillHoverBrush" />
@@ -74,6 +76,8 @@
           <SolidColorBrush x:Key="PushPressedBrush" Color="#29FFFFFF" />
           <SolidColorBrush x:Key="PushBorderBrush" Color="#00000000" />
           <SolidColorBrush x:Key="DisabledBorderBrush" Color="#1AFFFFFF" />
+          <SolidColorBrush x:Key="GlassBaseBrush" Color="#D9141416" />
+          <SolidColorBrush x:Key="GlassListBrush" Color="#E619191C" />
           <StaticResource x:Key="MenuFlyoutPresenterBackground" ResourceKey="SurfaceElevatedBrush" />
           <StaticResource x:Key="MenuFlyoutPresenterBorderBrush" ResourceKey="ElevatedBorderBrush" />
           <StaticResource x:Key="MenuFlyoutItemBackgroundPointerOver" ResourceKey="FillHoverBrush" />
@@ -118,10 +122,11 @@
       <x:Double x:Key="MenuFlyoutThemeMinHeight">28</x:Double>
       <Thickness x:Key="ToolTipBorderThemePadding">8,4,8,5</Thickness>
 
-      <!-- Status and dismiss glyphs, 20-unit grid: 1.5 px strokes on n.25/n.75 lines. -->
+      <!-- Shared glyphs, 20-unit grid: 1.5 px strokes on n.25/n.75 lines. -->
       <StreamGeometry x:Key="IconInfo">M2.75,10 A7.25,7.25 0 1 1 17.25,10 A7.25,7.25 0 1 1 2.75,10 Z M9.75,8.75 V13.75 M9.75,6.25 L9.75,6.3</StreamGeometry>
       <StreamGeometry x:Key="IconError">M2.75,10 A7.25,7.25 0 1 1 17.25,10 A7.25,7.25 0 1 1 2.75,10 Z M9.75,5.75 V10.75 M9.75,13.75 L9.75,13.8</StreamGeometry>
       <StreamGeometry x:Key="IconClose">M5.75,5.75 L14.25,14.25 M14.25,5.75 L5.75,14.25</StreamGeometry>
+      <StreamGeometry x:Key="IconFrostedGlass">M5.75,3.75 H14.25 A2,2 0 0 1 16.25,5.75 V14.25 A2,2 0 0 1 14.25,16.25 H5.75 A2,2 0 0 1 3.75,14.25 V5.75 A2,2 0 0 1 5.75,3.75 Z M6.75,10.25 L10.25,6.75 M6.75,13.25 L13.25,6.75</StreamGeometry>
 
       <!-- Keyboard focus: a 2 px accent ring just outside the control, radius + 2. -->
       <FocusAdornerTemplate x:Key="FocusRing">

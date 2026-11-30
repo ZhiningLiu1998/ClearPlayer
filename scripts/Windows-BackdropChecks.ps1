@@ -1,0 +1,349 @@
+Set-StrictMode -Version Latest
+
+function Initialize-BackdropValidation {
+    if (-not ('ClearBackdropFixture' -as [type])) {
+        Add-Type -Path (Join-Path $PSScriptRoot 'Backdrop-Fixture.cs')
+    }
+    Add-Type -AssemblyName System.Drawing
+}
+
+function Backup-BackdropSettings {
+    param([string] $AppName)
+    $settingsDirectory = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) $AppName
+    $settingsPath = Join-Path $settingsDirectory 'settings.json'
+    [pscustomobject]@{
+        path = $settingsPath
+        directory = $settingsDirectory
+        directoryExisted = Test-Path -LiteralPath $settingsDirectory
+        existed = Test-Path -LiteralPath $settingsPath -PathType Leaf
+        bytes = if (Test-Path -LiteralPath $settingsPath -PathType Leaf) { [IO.File]::ReadAllBytes($settingsPath) } else { $null }
+    }
+}
+
+function Restore-BackdropSettings {
+    param($Snapshot)
+    if ($null -eq $Snapshot) { return }
+    if ($Snapshot.existed) {
+        [IO.File]::WriteAllBytes($Snapshot.path, [byte[]]$Snapshot.bytes)
+    } elseif (Test-Path -LiteralPath $Snapshot.path -PathType Leaf) {
+        Remove-Item -LiteralPath $Snapshot.path
+    }
+    if (-not $Snapshot.directoryExisted -and (Test-Path -LiteralPath $Snapshot.directory) -and
+        @(Get-ChildItem -LiteralPath $Snapshot.directory -Force).Count -eq 0) {
+        Remove-Item -LiteralPath $Snapshot.directory
+    }
+}
+
+function Get-BackdropToggle {
+    param($AutomationRoot)
+    $backdropId = New-Object Windows.Automation.PropertyCondition (
+        [Windows.Automation.AutomationElement]::AutomationIdProperty, 'FrostedGlassButton')
+    $toggle = $AutomationRoot.FindFirst([Windows.Automation.TreeScope]::Descendants, $backdropId)
+    if ($null -eq $toggle -or $toggle.Current.IsOffscreen) {
+        throw 'The Frosted glass switch is missing from this window size.'
+    }
+    return $toggle
+}
+
+function Get-BackdropToggleState {
+    param($AutomationRoot)
+    $toggle = Get-BackdropToggle $AutomationRoot
+    $pattern = $toggle.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
+    return $pattern.Current.ToggleState -eq [Windows.Automation.ToggleState]::On
+}
+
+function Test-BackdropAvailable {
+    param($AutomationRoot)
+    $backdropId = New-Object Windows.Automation.PropertyCondition (
+        [Windows.Automation.AutomationElement]::AutomationIdProperty, 'FrostedGlassButton')
+    $toggle = $AutomationRoot.FindFirst([Windows.Automation.TreeScope]::Descendants, $backdropId)
+    return $null -ne $toggle -and -not $toggle.Current.IsOffscreen -and $toggle.Current.IsEnabled
+}
+
+function Set-BackdropToggle {
+    param($AutomationRoot, [bool] $Enabled)
+    $toggle = Get-BackdropToggle $AutomationRoot
+    if (-not $toggle.Current.IsEnabled) { throw 'Frosted glass is unavailable on this desktop.' }
+    if ((Get-BackdropToggleState $AutomationRoot) -ne $Enabled) {
+        $pattern = $toggle.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
+        $pattern.Toggle()
+    }
+    $toggleWait = [Diagnostics.Stopwatch]::StartNew()
+    while ((Get-BackdropToggleState $AutomationRoot) -ne $Enabled) {
+        if ($toggleWait.Elapsed.TotalSeconds -gt 10) { throw 'The Frosted glass switch did not change state.' }
+        Start-Sleep -Milliseconds 50
+    }
+}
+
+function Test-BackdropTransparencyPreference {
+    param([Diagnostics.Process] $ApplicationProcess, $AutomationRoot, [scriptblock] $CaptureWindow)
+    if ($env:GITHUB_ACTIONS -ne 'true') {
+        return [pscustomobject]@{ status = 'not-run'; reason = 'System preferences are changed only on disposable CI desktops.' }
+    }
+    $toggle = Get-BackdropToggle $AutomationRoot
+    if (-not $toggle.Current.IsEnabled) {
+        return [pscustomobject]@{ status = 'unverified'; reason = 'Native blur is unavailable before this check.' }
+    }
+    $registryPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
+    $registryExisted = Test-Path -LiteralPath $registryPath
+    $originalValue = if ($registryExisted) {
+        (Get-Item -LiteralPath $registryPath).GetValue('EnableTransparency', $null)
+    } else { $null }
+    $preferredBefore = Get-BackdropToggleState $AutomationRoot
+    try {
+        if (-not $registryExisted) { New-Item -Path $registryPath -Force | Out-Null }
+        New-ItemProperty -LiteralPath $registryPath -Name EnableTransparency -PropertyType DWord -Value 0 -Force | Out-Null
+        [ClearBackdropFixture]::NotifySettingsChanged($ApplicationProcess.MainWindowHandle)
+        $policyWait = [Diagnostics.Stopwatch]::StartNew()
+        while ((Get-BackdropToggle $AutomationRoot).Current.IsEnabled) {
+            if ($policyWait.Elapsed.TotalSeconds -gt 10) { throw 'The running app did not react to disabled system transparency.' }
+            Start-Sleep -Milliseconds 100
+        }
+        if (Get-BackdropToggleState $AutomationRoot) { throw 'The disabled switch still reports an active effect.' }
+        & $CaptureWindow 'system-transparency-off'
+    } finally {
+        if ($null -ne $originalValue) {
+            New-ItemProperty -LiteralPath $registryPath -Name EnableTransparency -PropertyType DWord -Value $originalValue -Force | Out-Null
+        } else {
+            Remove-ItemProperty -LiteralPath $registryPath -Name EnableTransparency -ErrorAction SilentlyContinue
+            $registryKey = Get-Item -LiteralPath $registryPath
+            if (-not $registryExisted -and $registryKey.ValueCount -eq 0 -and $registryKey.SubKeyCount -eq 0) {
+                Remove-Item -LiteralPath $registryPath
+            }
+        }
+        [ClearBackdropFixture]::NotifySettingsChanged($ApplicationProcess.MainWindowHandle)
+    }
+    $policyWait.Restart()
+    while (-not (Get-BackdropToggle $AutomationRoot).Current.IsEnabled) {
+        if ($policyWait.Elapsed.TotalSeconds -gt 10) { throw 'Restoring system transparency did not restore switch availability.' }
+        Start-Sleep -Milliseconds 100
+    }
+    if ((Get-BackdropToggleState $AutomationRoot) -ne $preferredBefore) {
+        throw 'A system policy change overwrote the saved appearance preference.'
+    }
+    & $CaptureWindow 'system-transparency-restored'
+    return [pscustomobject]@{ status = 'passed'; preferencePreserved = $true; foregroundNotification = $true }
+}
+
+function Save-BackdropClient {
+    param(
+        [Diagnostics.Process] $ApplicationProcess,
+        [string] $Path
+    )
+    $ApplicationProcess.Refresh()
+    $bounds = [ClearBackdropFixture]::ClientBounds($ApplicationProcess.MainWindowHandle)
+    $bitmap = New-Object Drawing.Bitmap ($bounds.Right - $bounds.Left), ($bounds.Bottom - $bounds.Top)
+    $graphics = [Drawing.Graphics]::FromImage($bitmap)
+    try {
+        $graphics.CopyFromScreen($bounds.Left, $bounds.Top, 0, 0, $bitmap.Size)
+        $bitmap.Save($Path, [Drawing.Imaging.ImageFormat]::Png)
+    } finally {
+        $graphics.Dispose()
+        $bitmap.Dispose()
+    }
+}
+
+function Compare-BackdropClients {
+    param([string] $First, [string] $Second)
+    $a = [Drawing.Bitmap]::FromFile($First)
+    $b = [Drawing.Bitmap]::FromFile($Second)
+    try {
+        if ($a.Width -ne $b.Width -or $a.Height -ne $b.Height) {
+            throw 'The application changed size during a backdrop comparison.'
+        }
+        [double] $difference = 0
+        [long] $changed = 0
+        [long] $samples = 0
+        # Exclude rounded corners and sample at a step that does not alias the fixture grid.
+        for ($y = 8; $y -lt $a.Height - 8; $y += 3) {
+            for ($x = 8; $x -lt $a.Width - 8; $x += 3) {
+                $left = $a.GetPixel($x, $y)
+                $right = $b.GetPixel($x, $y)
+                $delta = [Math]::Abs([int]$left.R - [int]$right.R) +
+                    [Math]::Abs([int]$left.G - [int]$right.G) +
+                    [Math]::Abs([int]$left.B - [int]$right.B)
+                $difference += $delta
+                if ($delta -gt 9) { $changed++ }
+                $samples++
+            }
+        }
+        [pscustomobject]@{
+            samples = $samples
+            changedSamples = $changed
+            changedFraction = if ($samples) { $changed / [double]$samples } else { 0 }
+            meanChannelDifference = if ($samples) { $difference / (3 * $samples) } else { 0 }
+        }
+    } finally {
+        $a.Dispose()
+        $b.Dispose()
+    }
+}
+
+function Measure-BackdropProcessActivity {
+    param(
+        [Diagnostics.Process] $ApplicationProcess,
+        [bool] $Frosted,
+        [string] $Workload,
+        [int] $Seconds = 5
+    )
+    $ApplicationProcess.Refresh()
+    if ($ApplicationProcess.HasExited) { throw 'The application exited before activity sampling.' }
+    $beforeCpu = $ApplicationProcess.TotalProcessorTime.TotalMilliseconds
+    $beforePrivate = $ApplicationProcess.PrivateMemorySize64
+    $beforeDwm = @{}
+    foreach ($dwm in @(Get-Process dwm -ErrorAction SilentlyContinue)) {
+        $beforeDwm[$dwm.Id] = $dwm.TotalProcessorTime.TotalMilliseconds
+    }
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    $gpu = [ordered]@{ status = 'unavailable'; scope = 'per-engine counters, not total GPU utilization'; samples = @() }
+    try {
+        $counter = Get-Counter -ListSet 'GPU Engine' -ErrorAction Stop
+        if ($counter) {
+            $trackedIds = @($ApplicationProcess.Id) + @(Get-Process dwm -ErrorAction SilentlyContinue | ForEach-Object Id)
+            $readings = Get-Counter '\GPU Engine(*)\Utilization Percentage' -SampleInterval 1 `
+                -MaxSamples $Seconds -ErrorAction Stop
+            foreach ($reading in $readings) {
+                foreach ($sample in $reading.CounterSamples) {
+                    if ($sample.InstanceName -match '^pid_(\d+)_') {
+                        $counterProcessId = [int]$Matches[1]
+                        if ($trackedIds -contains $counterProcessId) {
+                            $gpu.samples += [pscustomobject]@{
+                                processId = $counterProcessId
+                                engine = $sample.InstanceName
+                                timestamp = $reading.Timestamp.ToUniversalTime().ToString('o')
+                                utilizationPercent = $sample.CookedValue
+                            }
+                        }
+                    }
+                }
+            }
+            if ($gpu.samples.Count) { $gpu.status = 'measured' }
+        }
+    } catch {
+        $gpu['reason'] = $_.Exception.Message
+    }
+    $remainingMs = [Math]::Max(0, 1000 * $Seconds - $timer.Elapsed.TotalMilliseconds)
+    if ($remainingMs -gt 0) { Start-Sleep -Milliseconds ([int]$remainingMs) }
+    $ApplicationProcess.Refresh()
+    if ($ApplicationProcess.HasExited) { throw 'The application exited during activity sampling.' }
+    $timer.Stop()
+    $cpuMs = $ApplicationProcess.TotalProcessorTime.TotalMilliseconds - $beforeCpu
+    $compositor = @(
+        foreach ($dwm in @(Get-Process dwm -ErrorAction SilentlyContinue)) {
+            if ($beforeDwm.ContainsKey($dwm.Id)) {
+                $dwmCpuMs = $dwm.TotalProcessorTime.TotalMilliseconds - $beforeDwm[$dwm.Id]
+                [pscustomobject]@{
+                    processId = $dwm.Id
+                    cpuMs = $dwmCpuMs
+                    cpuPercentOfOneCore = 100 * $dwmCpuMs / $timer.Elapsed.TotalMilliseconds
+                }
+            }
+        }
+    )
+    [pscustomobject]@{
+        frosted = $Frosted
+        workload = $Workload
+        elapsedMs = $timer.Elapsed.TotalMilliseconds
+        processCpuMs = $cpuMs
+        processCpuPercentOfOneCore = 100 * $cpuMs / $timer.Elapsed.TotalMilliseconds
+        privateBytesBefore = $beforePrivate
+        privateBytesAfter = $ApplicationProcess.PrivateMemorySize64
+        workingSetBytes = $ApplicationProcess.WorkingSet64
+        gpu = $gpu
+        compositorCpu = $compositor
+    }
+}
+
+function Invoke-BackdropComparison {
+    param(
+        [Diagnostics.Process] $ApplicationProcess,
+        [string] $EvidenceDirectory,
+        [scriptblock] $SetPreference,
+        [scriptblock] $ReadPreference,
+        [scriptblock] $CaptureWindow,
+        [scriptblock] $CanEnable,
+        [string] $Workload = 'idle'
+    )
+    Initialize-BackdropValidation
+    New-Item -ItemType Directory -Force -Path $EvidenceDirectory | Out-Null
+    $ApplicationProcess.Refresh()
+    $result = [ordered]@{
+        workload = $Workload
+        osVersion = [Environment]::OSVersion.Version.ToString()
+        processId = $ApplicationProcess.Id
+        dpi = [ClearBackdropFixture]::GetDpiForWindow($ApplicationProcess.MainWindowHandle)
+        nativeBackdropAvailable = [bool](& $CanEnable)
+        behindWindowContent = 'test-owned native GDI window; two static patterns'
+        samples = @()
+        offDifference = $null
+        onDifference = $null
+        nativeBackdropObserved = $false
+        originalPreference = if ([bool](& $CanEnable)) { [bool](& $ReadPreference) } else { $null }
+        cleanupSucceeded = $false
+        status = 'running'
+    }
+    try {
+        [ClearBackdropFixture]::StartBehind($ApplicationProcess.MainWindowHandle)
+        if (-not $result.nativeBackdropAvailable) {
+            & $CaptureWindow 'frosted-unavailable'
+            $result.status = 'unsupported'
+            return
+        }
+
+        foreach ($enabled in @($false, $true)) {
+            & $SetPreference $enabled | Out-Null
+            if ([bool](& $ReadPreference) -ne $enabled) {
+                throw 'The appearance preference did not match the switch state.'
+            }
+            $prefix = if ($enabled) { 'on' } else { 'off' }
+            [ClearBackdropFixture]::SetPattern(0)
+            Start-Sleep -Milliseconds 600
+            Save-BackdropClient -ApplicationProcess $ApplicationProcess -Path "$EvidenceDirectory/$prefix-a-client.png"
+            & $CaptureWindow "frosted-$prefix-a"
+            [ClearBackdropFixture]::SetPattern(1)
+            Start-Sleep -Milliseconds 600
+            Save-BackdropClient -ApplicationProcess $ApplicationProcess -Path "$EvidenceDirectory/$prefix-b-client.png"
+            & $CaptureWindow "frosted-$prefix-b"
+            $difference = Compare-BackdropClients "$EvidenceDirectory/$prefix-a-client.png" "$EvidenceDirectory/$prefix-b-client.png"
+            if ($enabled) { $result.onDifference = $difference }
+            else { $result.offDifference = $difference }
+        }
+        if ($result.offDifference.meanChannelDifference -gt 0.3 -or
+            $result.offDifference.changedFraction -gt 0.01) {
+            throw 'Changing the window behind affected the supposedly opaque application.'
+        }
+        $result.nativeBackdropObserved =
+            $result.onDifference.meanChannelDifference -gt 0.3 -and
+            $result.onDifference.changedSamples -gt 100
+        if (-not $result.nativeBackdropObserved) {
+            throw 'The enabled preference did not reveal changing content from the window behind.'
+        }
+
+        # Balanced order reduces the effect of startup and warm-up on this small comparison.
+        foreach ($enabled in @($false, $true, $true, $false)) {
+            & $SetPreference $enabled | Out-Null
+            Start-Sleep -Milliseconds 500
+            $result.samples += Measure-BackdropProcessActivity -ApplicationProcess $ApplicationProcess `
+                -Frosted $enabled -Workload $Workload
+        }
+        $result.status = 'passed'
+    } catch {
+        $result.status = 'failed'
+        $result['error'] = $_.Exception.Message
+        throw
+    } finally {
+        try {
+            if ($result.nativeBackdropAvailable -and -not $ApplicationProcess.HasExited) {
+                & $SetPreference $result.originalPreference | Out-Null
+            }
+        } finally {
+            try {
+                [ClearBackdropFixture]::Stop()
+                $result.cleanupSucceeded = $true
+            } finally {
+                $result | ConvertTo-Json -Depth 7 |
+                    Set-Content (Join-Path $EvidenceDirectory 'backdrop.json') -Encoding utf8
+            }
+        }
+    }
+}

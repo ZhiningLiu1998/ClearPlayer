@@ -9,6 +9,7 @@ using Avalonia.Input;
 using Avalonia.Input.Raw;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Clear.Appearance;
 using ClearPlayer.Core;
 using Xunit;
 
@@ -16,6 +17,36 @@ namespace ClearPlayer.App.Tests;
 
 public sealed class MainWindowTests
 {
+    [AvaloniaFact]
+    public void ChangingAppearanceKeepsPlaybackTracksPositionAndPlaylist()
+    {
+        using var session = new WindowSession();
+        session.Window.OpenFiles([session.CreateFile("first.mp4"), session.CreateFile("second.mkv")]);
+        session.Engine.Seek(42_000);
+        session.Engine.SetVolume(37);
+        session.Engine.SetRate(1.5f);
+        session.Engine.SetAudioTrack(2);
+        session.Engine.SetSubtitleTrack(3);
+        Flush();
+        Click(Control<Button>(session.Window, "PlaylistButton"));
+        var snapshot = session.Engine.Snapshot;
+        var playlist = Control<ListBox>(session.Window, "PlaylistList");
+        var selection = playlist.SelectedItem;
+
+        session.Window.Backdrop.Preferred = false;
+        session.Window.Backdrop.Preferred = true;
+        Flush();
+
+        Assert.Equal(snapshot, session.Engine.Snapshot);
+        Assert.Single(session.Engine.OpenedPaths);
+        Assert.Equal(2, playlist.ItemCount);
+        Assert.Same(selection, playlist.SelectedItem);
+        Assert.Equal(0, session.Engine.StopCalls);
+        Assert.Equal(0, session.Engine.DisposeCalls);
+        Assert.False(session.Window.Backdrop.IsActive); // Headless cannot supply native blur.
+        Assert.DoesNotContain(WindowBackdrop.GlassClass, session.Window.Classes);
+    }
+
     [AvaloniaFact]
     public void LocalFileOpensAndPlaybackButtonPausesAndResumes()
     {
@@ -544,8 +575,10 @@ public sealed class MainWindowTests
     [AvaloniaTheory]
     [InlineData(480, 320, false, false)]
     [InlineData(480, 320, false, true)]
+    [InlineData(600, 380, false, false)]
     [InlineData(680, 440, false, false)]
     [InlineData(680, 440, false, true)]
+    [InlineData(780, 500, false, true)]
     [InlineData(1040, 680, false, false)]
     [InlineData(1040, 680, false, true)]
     [InlineData(1440, 900, false, true)]
@@ -554,7 +587,8 @@ public sealed class MainWindowTests
     public void PlaybackControlsStayCenteredAndDoNotOverlap(
         int width, int height, bool compact, bool playlist)
     {
-        using var session = new WindowSession();
+        // A recoverable restriction keeps the switch visible even without a native compositor.
+        using var session = new WindowSession(new RestrictedBackdropPolicy());
         session.Window.OpenFiles(
             [session.CreateFile("A deliberately long movie title for checking playlist truncation 视频.mp4"),
                 session.CreateFile("second.mp4")]);
@@ -578,7 +612,7 @@ public sealed class MainWindowTests
         var names = new[]
         {
             "PreviousButton", "PlayPauseButton", "NextButton", "MuteButton", "VolumeSlider",
-            "SeekSlider", "SpeedButton", "TracksButton", "PlaylistButton", "CompactButton",
+            "SeekSlider", "SpeedButton", "TracksButton", "PlaylistButton", "FrostedGlassButton", "CompactButton",
             "FullscreenButton", "TimeText", "DurationText"
         };
         var visible = names.Select(name => Control<Avalonia.Controls.Control>(session.Window, name))
@@ -710,11 +744,11 @@ public sealed class MainWindowTests
         public PlaybackHistory History { get; }
         public MainWindow Window { get; }
 
-        public WindowSession()
+        public WindowSession(IBackdropPolicy? backdropPolicy = null)
         {
             System.IO.Directory.CreateDirectory(Directory);
             History = new PlaybackHistory(Path.Combine(Directory, "history.json"));
-            Window = new MainWindow(Engine, History);
+            Window = new MainWindow(Engine, History, backdropPolicy: backdropPolicy);
             Window.Show();
             Flush();
         }
@@ -732,5 +766,10 @@ public sealed class MainWindowTests
             Flush();
             System.IO.Directory.Delete(Directory, recursive: true);
         }
+    }
+
+    private sealed class RestrictedBackdropPolicy : IBackdropPolicy
+    {
+        public BackdropAvailability Read(TopLevel topLevel) => BackdropAvailability.HighContrast;
     }
 }

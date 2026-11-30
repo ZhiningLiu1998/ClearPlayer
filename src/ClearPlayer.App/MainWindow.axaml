@@ -8,7 +8,6 @@
         Width="1024" Height="640"
         MinWidth="480" MinHeight="320"
         WindowStartupLocation="CenterScreen"
-        Background="{DynamicResource SurfaceBaseBrush}"
         DragDrop.AllowDrop="True">
   <Window.Resources>
     <!-- Media sliders: 4 px track, white value, thumb only while hovered, focused or dragged.
@@ -87,9 +86,18 @@
     <Style Selector="Grid#Root.narrow Border#MessageBar">
       <Setter Property="Padding" Value="16,6,10,6" />
     </Style>
-    <!-- Set by style, not locally, so the drop state below can replace it. -->
+    <!-- Set by style, not locally, so the frosted and drop states below can replace them. -->
+    <Style Selector="Border#TransportBar">
+      <Setter Property="Background" Value="{DynamicResource SurfaceBaseBrush}" />
+    </Style>
     <Style Selector="Border#PlaylistPanel">
       <Setter Property="Background" Value="{DynamicResource SurfaceListBrush}" />
+    </Style>
+    <Style Selector=":is(Window).glass Border#TransportBar">
+      <Setter Property="Background" Value="{DynamicResource GlassBaseBrush}" />
+    </Style>
+    <Style Selector=":is(Window).glass Border#PlaylistPanel">
+      <Setter Property="Background" Value="{DynamicResource GlassListBrush}" />
     </Style>
     <Style Selector="Border#PlaylistPanel.drop">
       <Setter Property="Background" Value="{DynamicResource SelectionBrush}" />
@@ -155,11 +163,11 @@
     <Style Selector="Grid#Root.narrow StackPanel#TransportButtons">
       <Setter Property="Spacing" Value="4" />
     </Style>
-    <Style Selector="Grid#Root.narrow Slider#VolumeSlider">
+    <Style Selector="Grid#Root.narrow Slider#VolumeSlider, Grid#Root.narrow ToggleButton#FrostedGlassButton, Grid#Root.fullscreen ToggleButton#FrostedGlassButton">
       <Setter Property="IsVisible" Value="False" />
     </Style>
-    <!-- The mini player keeps playback, mute, mini player and full screen; B, V, L, [ and ] still work. -->
-    <Style Selector="Grid#Root.compact Slider#VolumeSlider, Grid#Root.compact Button#SpeedButton, Grid#Root.compact Button#TracksButton, Grid#Root.compact ToggleButton#PlaylistButton, Grid#Root.compact Border#EmptyLogo, Grid#Root.compact Button#ShortcutsButton, Grid#Root.compact TextBlock#DropHint">
+    <!-- The mini player keeps playback, mute, mini player and full screen; B, V, L, G, [ and ] still work. -->
+    <Style Selector="Grid#Root.compact Slider#VolumeSlider, Grid#Root.compact Button#SpeedButton, Grid#Root.compact Button#TracksButton, Grid#Root.compact ToggleButton#PlaylistButton, Grid#Root.compact ToggleButton#FrostedGlassButton, Grid#Root.compact Border#EmptyLogo, Grid#Root.compact Button#ShortcutsButton, Grid#Root.compact TextBlock#DropHint">
       <Setter Property="IsVisible" Value="False" />
     </Style>
   </Window.Styles>
@@ -247,7 +255,7 @@
       </Grid>
     </Border>
 
-    <Border x:Name="TransportBar" Grid.Row="2" Background="{DynamicResource SurfaceBaseBrush}"
+    <Border x:Name="TransportBar" Grid.Row="2"
             BorderBrush="{DynamicResource SeparatorBrush}" BorderThickness="0,1,0,0">
       <Panel>
         <Grid x:Name="TransportControls" RowDefinitions="Auto,Auto">
@@ -299,7 +307,10 @@
               </Button>
               <ToggleButton x:Name="PlaylistButton" Classes="icon"
                             AutomationProperties.Name="Playlist" ToolTip.Tip="Playlist (L)" Click="OnPlaylistClick">
-                <c:Icon Data="{StaticResource IconPlaylist}" FillData="{StaticResource IconPlaylistDots}" />
+                <c:Icon Data="{StaticResource IconPlaylist}" />
+              </ToggleButton>
+              <ToggleButton x:Name="FrostedGlassButton" Classes="icon">
+                <c:Icon Data="{StaticResource IconFrostedGlass}" />
               </ToggleButton>
               <ToggleButton x:Name="CompactButton" Classes="icon"
                             AutomationProperties.Name="Mini player" ToolTip.Tip="Mini player, always on top (T)"

@@ -17,6 +17,7 @@ on:
           - full
           - file-picker
           - design-review
+          - frosted-glass
 
 permissions:
   contents: read
@@ -24,7 +25,7 @@ permissions:
 jobs:
   windows:
     if: github.event.repository.private == false && inputs.package_run_id == ''
-    runs-on: windows-2022
+    runs-on: windows-2025
     timeout-minutes: 30
     env:
       AVALONIA_TELEMETRY_OPTOUT: '1'
@@ -91,7 +92,7 @@ jobs:
 
   existing-package-smoke:
     if: github.event.repository.private == false && inputs.package_run_id != ''
-    runs-on: windows-2022
+    runs-on: windows-2025
     timeout-minutes: 15
     permissions:
       contents: read
