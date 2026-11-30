@@ -30,6 +30,7 @@ public partial class ShortcutsWindow : Window
     public ShortcutsWindow()
     {
         InitializeComponent();
+        DarkTitleBar.Apply(this);
         ShortcutList.ItemsSource = All;
     }
 

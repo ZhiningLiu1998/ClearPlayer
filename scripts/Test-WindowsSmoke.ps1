@@ -2,7 +2,10 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string] $PackagePath,
-    [string] $EvidenceDirectory = (Join-Path $PSScriptRoot '../artifacts/validation/smoke')
+    [string] $EvidenceDirectory = (Join-Path $PSScriptRoot '../artifacts/validation/smoke'),
+    [string] $ScriptCommit = '',
+    [string] $ExpectedPackageCommit = '',
+    [string] $PackageRunId = ''
 )
 . (Join-Path $PSScriptRoot 'Build-Common.ps1')
 if (-not $IsWindows) { throw 'The desktop smoke test requires an interactive Windows x64 desktop.' }
@@ -13,11 +16,22 @@ Write-BuildEnvironment -OutputDirectory $EvidenceDirectory -RequireWindows
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing
 Add-Type -TypeDefinition @'
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using System.Text;
 public static class ClearPlayerSmokeWindow
 {
     [StructLayout(LayoutKind.Sequential)]
     public struct Rect { public int Left, Top, Right, Bottom; }
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Point { public int X, Y; }
+    [StructLayout(LayoutKind.Sequential)]
+    public struct GuiThreadInfo
+    {
+        public uint Size, Flags;
+        public IntPtr Active, Focus, Capture, MenuOwner, MoveSize, Caret;
+        public Rect CaretRect;
+    }
     [StructLayout(LayoutKind.Sequential)]
     public struct NativeInput { public uint Type; public InputData Data; }
     [StructLayout(LayoutKind.Explicit)]
@@ -45,6 +59,18 @@ public static class ClearPlayerSmokeWindow
     [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr window, int command);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern bool GetGUIThreadInfo(uint threadId, ref GuiThreadInfo info);
+    [DllImport("user32.dll")] public static extern IntPtr GetParent(IntPtr window);
+    [DllImport("user32.dll")] public static extern bool GetCursorPos(out Point point);
+    [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(Point point);
+    private delegate bool EnumWindowProc(IntPtr window, IntPtr parameter);
+    [DllImport("user32.dll")] private static extern bool EnumChildWindows(
+        IntPtr parent, EnumWindowProc callback, IntPtr parameter);
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
+    private static extern IntPtr GetWindowLongPtr(IntPtr window, int index);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetClassName(IntPtr window, StringBuilder name, int count);
     [DllImport("user32.dll", SetLastError = true)] public static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll", SetLastError = true)]
     private static extern uint SendInput(uint count, NativeInput[] inputs, int size);
@@ -53,6 +79,22 @@ public static class ClearPlayerSmokeWindow
     {
         if (SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<NativeInput>()) != inputs.Length)
             throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error(), "Native input was not delivered.");
+    }
+
+    public static string WindowClass(IntPtr window)
+    {
+        var name = new StringBuilder(256);
+        GetClassName(window, name, name.Capacity);
+        return name.ToString();
+    }
+
+    public static long WindowStyle(IntPtr window) => GetWindowLongPtr(window, -16).ToInt64();
+
+    public static IntPtr[] ChildWindows(IntPtr parent)
+    {
+        var windows = new List<IntPtr>();
+        EnumChildWindows(parent, (window, _) => { windows.Add(window); return true; }, IntPtr.Zero);
+        return windows.ToArray();
     }
 
     public static void PressKey(ushort key) => Send(new[]
@@ -137,7 +179,11 @@ function Wait-For {
     $deadline = [DateTimeOffset]::UtcNow.AddSeconds($Seconds)
     do {
         if ($process.HasExited) { throw "The application exited while waiting for $Description (code $($process.ExitCode))." }
-        if (& $Condition) { return }
+        $observed = @(& $Condition)
+        if ($observed.Count -ne 1 -or $observed[0] -isnot [bool]) {
+            throw "The condition for $Description must return exactly one Boolean value."
+        }
+        if ($observed[0]) { return }
         Start-Sleep -Milliseconds 200
     } while ([DateTimeOffset]::UtcNow -lt $deadline)
     throw "Timed out waiting for $Description."
@@ -189,6 +235,7 @@ function Compare-VideoSamples {
 
 . (Join-Path $PSScriptRoot 'Windows-SmokeDrag.ps1')
 . (Join-Path $PSScriptRoot 'Windows-SmokeSubtitles.ps1')
+. (Join-Path $PSScriptRoot 'Windows-SmokeState.ps1')
 
 $temporary = Join-Path ([IO.Path]::GetTempPath()) "ClearPlayer-smoke-$([Guid]::NewGuid().ToString('N'))"
 $process = $null
@@ -198,6 +245,14 @@ $dragHelpers = [Collections.Generic.List[object]]::new()
 $result = [ordered]@{
     startedUtc = [DateTimeOffset]::UtcNow.ToString('o')
     package = [IO.Path]::GetFileName($PackagePath)
+    provenance = [ordered]@{
+        packageSha256 = (Get-FileHash -LiteralPath $PackagePath -Algorithm SHA256).Hash.ToLowerInvariant()
+        packageCommit = $null
+        packageProductVersion = $null
+        expectedPackageCommit = $ExpectedPackageCommit
+        packageRunId = $PackageRunId
+        scriptCommit = $ScriptCommit
+    }
     passed = $false
     checks = [Collections.Generic.List[string]]::new()
     nativeInput = [Collections.Generic.List[object]]::new()
@@ -217,6 +272,7 @@ try {
     $configs = @(Get-ChildItem $temporary -Recurse -Filter '*.runtimeconfig.json')
     if ($configs.Count -ne 1) { throw 'Could not identify a single application in the portable zip.' }
     $executable = $configs[0].FullName -replace '\.runtimeconfig\.json$', '.exe'
+    Confirm-PackageProvenance -ApplicationDll ($configs[0].FullName -replace '\.runtimeconfig\.json$', '.dll')
     $vlcVersion = [Diagnostics.FileVersionInfo]::GetVersionInfo(
         (Join-Path $configs[0].Directory.FullName 'libvlc/win-x64/libvlc.dll')
     )
@@ -251,7 +307,7 @@ try {
         $script:playButton = $window.FindFirst([Windows.Automation.TreeScope]::Descendants, $buttonCondition)
         $null -ne $script:playButton
     }
-    Wait-For -Description 'real media playback' -Condition { $playButton.Current.Name -match 'Pause' }
+    Wait-PlaybackState -Action Pause -Name initial-playing
     $result.checks.Add('Portable executable started and opened the command-line media path.')
     Start-Sleep -Milliseconds 700
     $first = Save-WindowImage 'playing-first'
@@ -270,7 +326,7 @@ try {
         [Windows.Automation.InvokePattern]::Pattern
     )
     $invoke.Invoke()
-    Wait-For -Description 'pause' -Condition { $playButton.Current.Name -match '^Play' }
+    Wait-PlaybackState -Action Play -Name button-paused
     Start-Sleep -Milliseconds 500
     $paused = Save-WindowImage 'paused'
     Start-Sleep -Milliseconds 900
@@ -280,7 +336,7 @@ try {
     if ($pausedChange -gt 0.005) { throw "Video kept changing while paused (changed=$pausedChange)." }
     $result.checks.Add('The accessible playback button pauses the video and the picture stays still.')
     $invoke.Invoke()
-    Wait-For -Description 'resume' -Condition { $playButton.Current.Name -match 'Pause' }
+    Wait-PlaybackState -Action Pause -Name button-resumed
     Start-Sleep -Seconds 1
     $resumed = Save-WindowImage 'resumed'
     if ((Compare-VideoSamples $paused $resumed) -lt 0.005) {
@@ -288,11 +344,41 @@ try {
     }
     $result.checks.Add('Playback resumes from the same accessible control.')
 
+    # Establish a keyboard control case before any click on the native video.
+    Focus-Application
+    Save-InteractionState 'foreground-space-before'
+    $result.foregroundKeyboard = 'running'
+    try {
+        Send-ApplicationKey -VirtualKey 0x20 -Name Space
+        Wait-PlaybackState -Action Play -Name foreground-space-paused -Seconds 2
+        $foregroundPaused = Save-WindowImage 'foreground-space-paused'
+        Start-Sleep -Milliseconds 600
+        $foregroundStillPaused = Save-WindowImage 'foreground-space-paused-after'
+        $result.foregroundPausedChangedFraction = Compare-VideoSamples $foregroundPaused $foregroundStillPaused
+        if ($result.foregroundPausedChangedFraction -gt 0.005) {
+            throw 'Space without a native video click did not keep playback paused.'
+        }
+        Send-ApplicationKey -VirtualKey 0x20 -Name Space
+        Wait-PlaybackState -Action Pause -Name foreground-space-resumed -Seconds 2
+        Start-Sleep -Milliseconds 500
+        $foregroundResumed = Save-WindowImage 'foreground-space-resumed'
+        if ((Compare-VideoSamples $foregroundPaused $foregroundResumed) -lt 0.005) {
+            throw 'Space without a native video click did not resume changing frames.'
+        }
+        $result.foregroundKeyboard = 'passed'
+    } catch {
+        $keyboardFailure = $_
+        $result.foregroundKeyboard = 'failed'
+        Invoke-KeyboardRouteDiagnostics -Name foreground-space-failure
+        throw $keyboardFailure
+    }
+
     $normalRect = [ClearPlayerSmokeWindow+Rect]::new()
     if (-not [ClearPlayerSmokeWindow]::GetWindowRect($process.MainWindowHandle, [ref] $normalRect)) {
         throw 'Could not record the normal window size.'
     }
     Assert-ApplicationForeground
+    Save-InteractionState 'before-native-video-click'
     $nativeX = [int]($normalRect.Left + ($normalRect.Right - $normalRect.Left) * 0.5)
     $nativeY = [int]($normalRect.Top + ($normalRect.Bottom - $normalRect.Top) * 0.4)
     [ClearPlayerSmokeWindow]::ClickAt($nativeX, $nativeY)
@@ -302,20 +388,28 @@ try {
         y = $nativeY
         utc = [DateTimeOffset]::UtcNow.ToString('o')
     })
-    Send-ApplicationKey -VirtualKey 0x20 -Name Space
-    Wait-For -Description 'Space pausing after a real click on native video' -Condition {
-        $playButton.Current.Name -match '^Play'
-    }
     Start-Sleep -Milliseconds 300
-    $keyboardPaused = Save-WindowImage 'native-focus-keyboard-paused'
-    Start-Sleep -Milliseconds 500
-    $keyboardStillPaused = Save-WindowImage 'native-focus-keyboard-paused-after'
-    $result.nativeFocusPausedChangedFraction = Compare-VideoSamples $keyboardPaused $keyboardStillPaused
-    if ($result.nativeFocusPausedChangedFraction -gt 0.005) {
-        throw 'The native-video Space shortcut did not keep playback paused.'
+    Save-InteractionState 'after-native-video-click'
+    Send-ApplicationKey -VirtualKey 0x20 -Name Space
+    Save-InteractionState 'after-native-space'
+    try {
+        Wait-PlaybackState -Action Play -Name native-space-paused -Seconds 2
+        Start-Sleep -Milliseconds 300
+        $keyboardPaused = Save-WindowImage 'native-focus-keyboard-paused'
+        Start-Sleep -Milliseconds 500
+        $keyboardStillPaused = Save-WindowImage 'native-focus-keyboard-paused-after'
+        Save-InteractionState 'native-space-pause-pixels'
+        $result.nativeFocusPausedChangedFraction = Compare-VideoSamples $keyboardPaused $keyboardStillPaused
+        if ($result.nativeFocusPausedChangedFraction -gt 0.005) {
+            throw 'The native-video Space shortcut did not keep playback paused.'
+        }
+    } catch {
+        $keyboardFailure = $_
+        Invoke-KeyboardRouteDiagnostics -Name native-space-failure
+        throw $keyboardFailure
     }
     Send-ApplicationKey -VirtualKey 0x20 -Name Space
-    Wait-For -Description 'Space resuming with native-video focus' -Condition { $playButton.Current.Name -match 'Pause' }
+    Wait-PlaybackState -Action Pause -Name native-space-resumed
     Start-Sleep -Milliseconds 700
     $keyboardResumed = Save-WindowImage 'native-focus-keyboard-resumed'
     $result.nativeFocusResumedChangedFraction = Compare-VideoSamples $keyboardPaused $keyboardResumed
@@ -357,9 +451,7 @@ try {
         y = [int]$point.Y
         utc = [DateTimeOffset]::UtcNow.ToString('o')
     })
-    Wait-For -Description 'pause from the revealed full-screen button' -Condition {
-        $playButton.Current.Name -match '^Play'
-    }
+    Wait-PlaybackState -Action Play -Name fullscreen-button-paused
     Save-WindowImage 'fullscreen-paused' | Out-Null
     Send-ApplicationKey -VirtualKey 0x1B -Name Escape
     Wait-For -Description 'restoring the normal window after full screen' -Condition {
@@ -379,7 +471,7 @@ try {
         [Windows.Automation.InvokePattern]::Pattern
     )
     $invoke.Invoke()
-    Wait-For -Description 'playback after leaving full screen' -Condition { $playButton.Current.Name -match 'Pause' }
+    Wait-PlaybackState -Action Pause -Name windowed-resumed
     $result.checks.Add('Full-screen controls hide, return after OS pointer movement in native video, remain clickable, and restore the normal window.')
 
     $result.dragAndDrop.control = 'running'
@@ -420,7 +512,7 @@ try {
     Focus-Application
     Wait-For -Description 'the media opened by dropping into native video' -Condition {
         $window.Current.Name.Contains([IO.Path]::GetFileName($droppedMedia)) -and
-        (Find-VisibleAppControl 'PlayPauseButton').Current.Name -match 'Pause'
+        (Find-VisibleAppControl 'PlayPauseButton').Current.Name -ceq 'Pause'
     }
     $firstDropFrame = Save-WindowImage 'native-drop-playing-first'
     Start-Sleep -Seconds 1
@@ -459,7 +551,7 @@ try {
     Click-AppControl 'NextButton'
     Wait-For -Description 'playing the dropped playlist item' -Condition {
         $window.Current.Name.Contains([IO.Path]::GetFileName($queuedMedia)) -and
-        (Find-VisibleAppControl 'PlayPauseButton').Current.Name -match 'Pause'
+        (Find-VisibleAppControl 'PlayPauseButton').Current.Name -ceq 'Pause'
     }
     Save-WindowImage 'playlist-drop-next' | Out-Null
     $result.dragAndDrop.playlist = 'passed'
@@ -544,6 +636,7 @@ try {
     }
     if ($null -ne $process -and -not $process.HasExited -and $process.MainWindowHandle -ne [IntPtr]::Zero) {
         try { Save-WindowImage 'failure' | Out-Null } catch { Write-Warning "Failure screenshot unavailable: $_" }
+        try { Save-InteractionState 'failure' } catch { Write-Warning "Failure input state unavailable: $_" }
     }
     throw
 } finally {

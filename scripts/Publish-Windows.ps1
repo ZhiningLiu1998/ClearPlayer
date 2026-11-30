@@ -103,6 +103,13 @@ try {
         New-Item -ItemType Directory -Force $vlcLicenseDirectory | Out-Null
         $vlcNotices | Copy-Item -Destination $vlcLicenseDirectory
     }
+    $productVersion = [Diagnostics.FileVersionInfo]::GetVersionInfo(
+        (Join-Path $publishDirectory "$assemblyName.dll")
+    ).ProductVersion
+    $sourceCommit = if ($productVersion -match '\+([0-9a-f]{40})(?:\.|$)') { $Matches[1] } else { $null }
+    if ($env:GITHUB_SHA -and $sourceCommit -cne $env:GITHUB_SHA) {
+        throw "The application does not embed the checked-out workflow commit: $productVersion."
+    }
     $archive = Join-Path $OutputDirectory "$packageName.zip"
     if (Test-Path $archive) { throw "Archive already exists: $archive" }
     [IO.Compression.ZipFile]::CreateFromDirectory(
@@ -117,6 +124,9 @@ try {
         executable = "$assemblyName.exe"
         dotnetRuntimeVersion = $runtimeVersion
         nativeVlcPackage = $vlcLibrary[0]
+        applicationProductVersion = $productVersion
+        sourceCommit = $sourceCommit
+        buildRunId = $env:GITHUB_RUN_ID
         nativeFileCount = @($nativeManifest).Count
         archive = "$packageName.zip"
         archiveBytes = (Get-Item $archive).Length

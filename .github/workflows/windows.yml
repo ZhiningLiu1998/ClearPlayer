@@ -4,12 +4,19 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      package_run_id:
+        description: 'Reuse a completed run candidate ZIP for smoke only; leave empty for a full build'
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: read
 
 jobs:
   windows:
+    if: github.event_name != 'workflow_dispatch' || inputs.package_run_id == ''
     runs-on: windows-2022
     timeout-minutes: 30
     env:
@@ -29,11 +36,16 @@ jobs:
       - name: Build and test
         run: ./scripts/Build.ps1
       - name: Publish portable Windows package
+        id: publish
         run: ./scripts/Publish-Windows.ps1
       - name: Play real video in the portable app
-        run: ./scripts/Test-WindowsSmoke.ps1 -PackagePath artifacts/ClearPlayer-0.1.0-win-x64.zip
-      - name: Upload portable package
-        if: success()
+        run: >-
+          ./scripts/Test-WindowsSmoke.ps1
+          -PackagePath artifacts/ClearPlayer-0.1.0-win-x64.zip
+          -ScriptCommit $env:GITHUB_SHA -ExpectedPackageCommit $env:GITHUB_SHA
+          -PackageRunId $env:GITHUB_RUN_ID
+      - name: Upload candidate portable package
+        if: always() && steps.publish.outcome == 'success'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ClearPlayer-0.1.0-win-x64
@@ -48,4 +60,63 @@ jobs:
         with:
           name: ClearPlayer-validation
           path: artifacts/validation
+          if-no-files-found: warn
+
+  existing-package-smoke:
+    if: github.event_name == 'workflow_dispatch' && inputs.package_run_id != ''
+    runs-on: windows-2022
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    env:
+      AVALONIA_TELEMETRY_OPTOUT: '1'
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+        with:
+          global-json-file: global.json
+      - name: Resolve candidate source commit
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PACKAGE_RUN_ID: ${{ inputs.package_run_id }}
+        run: |
+          if ($env:PACKAGE_RUN_ID -notmatch '^[1-9][0-9]*$') { throw 'package_run_id must be a positive run ID.' }
+          $uri = "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/actions/runs/$env:PACKAGE_RUN_ID"
+          $run = Invoke-RestMethod -Uri $uri -Headers @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = 'application/vnd.github+json' }
+          if ($run.status -ne 'completed') { throw 'The source run must be completed before reusing its package.' }
+          if ($run.head_sha -notmatch '^[0-9a-f]{40}$') { throw 'The source run has no valid commit SHA.' }
+          "package_commit=$($run.head_sha)" | Add-Content $env:GITHUB_OUTPUT
+          New-Item -ItemType Directory -Path artifacts/validation/smoke -Force | Out-Null
+          $run | Select-Object id, head_sha, conclusion, html_url, workflow_id |
+            ConvertTo-Json | Set-Content artifacts/validation/smoke/source-run.json -Encoding utf8
+      - name: Download the existing candidate package
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: ClearPlayer-0.1.0-win-x64
+          path: artifacts/packages
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.package_run_id }}
+      - name: Exercise the same portable package
+        env:
+          PACKAGE_COMMIT: ${{ steps.source.outputs.package_commit }}
+          PACKAGE_RUN_ID: ${{ inputs.package_run_id }}
+        run: |
+          $packages = @(Get-ChildItem artifacts/packages/ClearPlayer-*-win-x64.zip)
+          if ($packages.Count -ne 1) { throw 'Expected exactly one portable ZIP in the candidate artifact.' }
+          ./scripts/Test-WindowsSmoke.ps1 -PackagePath $packages[0].FullName -ScriptCommit $env:GITHUB_SHA -ExpectedPackageCommit $env:PACKAGE_COMMIT -PackageRunId $env:PACKAGE_RUN_ID
+      - name: Upload smoke replay evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ClearPlayer-smoke-replay-validation
+          path: artifacts/validation/smoke
           if-no-files-found: warn

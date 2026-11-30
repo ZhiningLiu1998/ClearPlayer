@@ -93,6 +93,7 @@ public partial class MainWindow : Window
         _engine = engine ?? throw new ArgumentNullException(nameof(engine));
         _history = history ?? new PlaybackHistory();
         InitializeComponent();
+        DarkTitleBar.Apply(this);
 
         if (engine.NativePlayer is VlcMediaPlayer player)
             VideoView.MediaPlayer = player;
