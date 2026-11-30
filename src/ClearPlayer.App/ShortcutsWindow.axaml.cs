@@ -16,7 +16,8 @@ public partial class ShortcutsWindow : Window
             new Shortcut("Back or forward 5 seconds", "←", "→"),
             new Shortcut("Back or forward 30 seconds", "Ctrl+←", "Ctrl+→"),
             new Shortcut("Slower or faster", "[", "]"),
-            new Shortcut("Normal speed", "=")),
+            new Shortcut("Normal speed", "="),
+            new Shortcut("Previous or next file", "P", "N", "PgUp", "PgDn")),
         new("Audio and subtitles",
             new Shortcut("Volume up or down", "↑", "↓"),
             new Shortcut("Mute", "M"),
@@ -33,7 +34,6 @@ public partial class ShortcutsWindow : Window
             new Shortcut("Playlist", "L")),
         new("File",
             new Shortcut("Open files", "Ctrl+O"),
-            new Shortcut("Previous or next file", "P", "N", "PgUp", "PgDn"),
             new Shortcut("Keyboard shortcuts", "F1"))
     ];
 

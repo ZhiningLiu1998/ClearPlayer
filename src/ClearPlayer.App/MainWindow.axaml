@@ -74,8 +74,15 @@
       <Setter Property="Margin" Value="0,0,6,0" />
     </Style>
 
-    <Style Selector="Border#MessageBar c|Icon">
+    <Style Selector="Border#MessageBar c|Icon#MessageIcon">
       <Setter Property="Foreground" Value="{StaticResource AccentTextBrush}" />
+    </Style>
+    <!-- Message glyphs share the outer glyph edges of the control bar. -->
+    <Style Selector="Grid#Root.narrow Border#MessageBar">
+      <Setter Property="Padding" Value="16,6,10,6" />
+    </Style>
+    <Style Selector="Border#PlaylistPanel.drop">
+      <Setter Property="Background" Value="{StaticResource SelectionBrush}" />
     </Style>
     <Style Selector="Border#MessageBar.error">
       <Setter Property="Background" Value="{StaticResource SurfaceDangerBrush}" />
@@ -216,7 +223,7 @@
       </Border>
     </Grid>
 
-    <Border x:Name="MessageBar" Grid.Row="0" IsVisible="False" Padding="16,6,8,6"
+    <Border x:Name="MessageBar" Grid.Row="0" IsVisible="False" Padding="22,6,16,6"
             Background="{StaticResource SurfaceElevatedBrush}" BorderBrush="{StaticResource SeparatorBrush}"
             BorderThickness="0,0,0,1">
       <Grid ColumnDefinitions="Auto,*,Auto,Auto">

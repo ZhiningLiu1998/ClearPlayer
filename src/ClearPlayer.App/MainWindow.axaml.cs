@@ -136,10 +136,12 @@ public partial class MainWindow : Window
         _pointerTimer.Tick += (_, _) => PollPointer();
         AddHandler(PointerMovedEvent, (_, _) => OnPointerActivity(), RoutingStrategies.Tunnel, true);
         AddHandler(KeyDownEvent, OnPreviewKeyDown, RoutingStrategies.Tunnel);
+        PlaylistList.AddHandler(KeyDownEvent, OnPlaylistNavigated, RoutingStrategies.Bubble, true);
         AddHandler(KeyUpEvent, OnPreviewKeyUp, RoutingStrategies.Tunnel);
         Deactivated += (_, _) => _spaceDown = false;
         AddHandler(DragDrop.DragOverEvent, OnDragOver);
         AddHandler(DragDrop.DropEvent, OnDrop);
+        AddHandler(DragDrop.DragLeaveEvent, (_, _) => PlaylistPanel.Classes.Set("drop", false));
 
         PlaylistList.ItemsSource = _entries;
         _initialized = true;
@@ -360,7 +362,7 @@ public partial class MainWindow : Window
                 return;
         }
         ShowMessage(paths.Count == 1
-                ? $"Added subtitles “{Path.GetFileName(paths[0])}”"
+                ? $"Added subtitles \"{Path.GetFileName(paths[0])}\""
                 : $"Added {paths.Count} subtitle files",
             MessageKind.Info);
     }
@@ -498,6 +500,7 @@ public partial class MainWindow : Window
         if (duration > 0)
             position = Math.Min(position, duration);
         var hours = duration >= 3_600_000 || position >= 3_600_000;
+        TimeText.Width = DurationText.Width = hours ? 52 : 40;
 
         PlayPauseIcon.FillData = IconGeometry(playing ? "IconPause" : "IconPlay");
         AutomationProperties.SetName(PlayPauseButton, playing ? "Pause" : "Play");
@@ -579,7 +582,7 @@ public partial class MainWindow : Window
         var selected = PlaylistList.SelectedIndex;
         SyncEntries();
         for (var i = 0; i < _entries.Count; i++)
-            _entries[i].IsCurrent = i == _playlist.CurrentIndex;
+            _entries[i].IsCurrent = _loadedPath is not null && i == _playlist.CurrentIndex;
 
         // The selection is the user's; the playing item has its own marker.
         var index = select ?? (selected < _entries.Count ? selected : -1);
@@ -993,25 +996,31 @@ public partial class MainWindow : Window
 
     private void OnDragOver(object? sender, DragEventArgs e)
     {
-        e.DragEffects = e.DataTransfer.Contains(DataFormat.File) ? DragDropEffects.Copy : DragDropEffects.None;
+        var files = e.DataTransfer.Contains(DataFormat.File);
+        e.DragEffects = files ? DragDropEffects.Copy : DragDropEffects.None;
+        PlaylistPanel.Classes.Set("drop", files && IsOverPlaylist(e));
         e.Handled = true;
     }
 
     private void OnDrop(object? sender, DragEventArgs e)
     {
         e.Handled = true;
+        var onPlaylist = IsOverPlaylist(e);
+        PlaylistPanel.Classes.Set("drop", false);
         var paths = e.DataTransfer.TryGetFiles()?.Select(item => item.TryGetLocalPath()).OfType<string>().ToList();
         if (paths is not { Count: > 0 })
             return;
         var sorted = MediaFiles.SortNaturally(paths);
-        var onPlaylist = PlaylistPanel.IsVisible && e.Source is Visual target &&
-                         (target == PlaylistPanel || PlaylistPanel.IsVisualAncestorOf(target));
         if (onPlaylist)
             AddFiles(sorted);
         else
             OpenFiles(sorted);
         Activate();
     }
+
+    private bool IsOverPlaylist(DragEventArgs e) =>
+        PlaylistPanel.IsVisible && e.Source is Visual target &&
+        (target == PlaylistPanel || PlaylistPanel.IsVisualAncestorOf(target));
 
     private void OnSeekValueChanged(object? sender, RangeBaseValueChangedEventArgs e)
     {
@@ -1063,6 +1072,18 @@ public partial class MainWindow : Window
         action?.Invoke();
     }
 
+    // ListBox focuses the next row without a navigation method, so its focus ring would stay hidden.
+    private void OnPlaylistNavigated(object? sender, KeyEventArgs e)
+    {
+        if (!e.Handled || e.KeyModifiers != KeyModifiers.None ||
+            e.Key is not (Key.Up or Key.Down or Key.Home or Key.End or Key.PageUp or Key.PageDown))
+            return;
+        if (FocusManager?.GetFocusedElement() is not ListBoxItem row || !PlaylistList.IsKeyboardFocusWithin)
+            return;
+        FocusManager.ClearFocus();
+        row.Focus(NavigationMethod.Directional);
+    }
+
     private void OnPlaylistKeyDown(object? sender, KeyEventArgs e)
     {
         if (e.KeyModifiers != KeyModifiers.None)
@@ -1084,8 +1105,8 @@ public partial class MainWindow : Window
         var text = skipped.Count > 1
             ? $"{skipped.Count} items could not be opened."
             : Directory.Exists(skipped[0])
-                ? $"No media files in “{name}”."
-                : $"Could not find “{name}”.";
+                ? $"No media files in \"{name}\"."
+                : $"Could not find \"{name}\".";
         ShowMessage(text, MessageKind.Error);
     }
 
