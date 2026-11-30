@@ -81,6 +81,7 @@ public partial class MainWindow : Window
     private bool _pointerOverTransport;
     private bool _controlsCollapsed;
     private bool _dialogOpen;
+    private bool _spaceDown;
     private WindowState _stateBeforeFullscreen = WindowState.Normal;
     private CompactRestore? _beforeCompact;
     private string? _tracksMenuKey;
@@ -135,6 +136,8 @@ public partial class MainWindow : Window
         _pointerTimer.Tick += (_, _) => PollPointer();
         AddHandler(PointerMovedEvent, (_, _) => OnPointerActivity(), RoutingStrategies.Tunnel, true);
         AddHandler(KeyDownEvent, OnPreviewKeyDown, RoutingStrategies.Tunnel);
+        AddHandler(KeyUpEvent, OnPreviewKeyUp, RoutingStrategies.Tunnel);
+        Deactivated += (_, _) => _spaceDown = false;
         AddHandler(DragDrop.DragOverEvent, OnDragOver);
         AddHandler(DragDrop.DropEvent, OnDrop);
 
@@ -878,7 +881,10 @@ public partial class MainWindow : Window
         switch (e.Key)
         {
             case Key.Space when none:
-                TogglePlayPause();
+                // Holding the key repeats KeyDown; toggle once per press.
+                if (!_spaceDown)
+                    TogglePlayPause();
+                _spaceDown = true;
                 break;
             case Key.Left when none || ctrl:
                 SeekBy(-(ctrl ? LongSeekMs : ShortSeekMs));
@@ -942,6 +948,15 @@ public partial class MainWindow : Window
             default:
                 return;
         }
+        e.Handled = true;
+    }
+
+    // Space acts on KeyDown. A focused button clicks on Space KeyUp, which would toggle a second time.
+    private void OnPreviewKeyUp(object? sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Space || !_spaceDown)
+            return;
+        _spaceDown = false;
         e.Handled = true;
     }
 

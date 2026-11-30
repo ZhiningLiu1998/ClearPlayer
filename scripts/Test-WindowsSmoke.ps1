@@ -5,13 +5,15 @@ param(
     [string] $EvidenceDirectory = (Join-Path $PSScriptRoot '../artifacts/validation/smoke'),
     [string] $ScriptCommit = '',
     [string] $ExpectedPackageCommit = '',
-    [string] $PackageRunId = ''
+    [string] $PackageRunId = '',
+    [ValidateSet('full', 'file-picker')][string] $Scenario = 'full'
 )
 . (Join-Path $PSScriptRoot 'Build-Common.ps1')
 if (-not $IsWindows) { throw 'The desktop smoke test requires an interactive Windows x64 desktop.' }
 $PackagePath = (Resolve-Path $PackagePath).Path
 $EvidenceDirectory = [IO.Path]::GetFullPath($EvidenceDirectory)
 New-Item -ItemType Directory -Force $EvidenceDirectory | Out-Null
+& (Join-Path $PSScriptRoot 'Test-SmokeCallbacks.ps1') -EvidenceDirectory (Join-Path $EvidenceDirectory 'callbacks')
 Write-BuildEnvironment -OutputDirectory $EvidenceDirectory -RequireWindows
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing
 Add-Type -TypeDefinition @'
@@ -62,6 +64,12 @@ public static class ClearPlayerSmokeWindow
     [DllImport("user32.dll", SetLastError = true)]
     public static extern bool GetGUIThreadInfo(uint threadId, ref GuiThreadInfo info);
     [DllImport("user32.dll")] public static extern IntPtr GetParent(IntPtr window);
+    [DllImport("user32.dll")] public static extern int GetDlgCtrlID(IntPtr window);
+    [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr window);
+    [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr window);
+    [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll")] public static extern bool GetCursorPos(out Point point);
     [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(Point point);
     private delegate bool EnumWindowProc(IntPtr window, IntPtr parameter);
@@ -74,6 +82,12 @@ public static class ClearPlayerSmokeWindow
     [DllImport("user32.dll", SetLastError = true)] public static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll", SetLastError = true)]
     private static extern uint SendInput(uint count, NativeInput[] inputs, int size);
+    [DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern IntPtr SendText(
+        IntPtr window, uint message, IntPtr wParam, string text, uint flags, uint timeout, out IntPtr result);
+    [DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern IntPtr ReadText(
+        IntPtr window, uint message, IntPtr wParam, StringBuilder text, uint flags, uint timeout, out IntPtr result);
 
     private static void Send(NativeInput[] inputs)
     {
@@ -95,6 +109,23 @@ public static class ClearPlayerSmokeWindow
         var windows = new List<IntPtr>();
         EnumChildWindows(parent, (window, _) => { windows.Add(window); return true; }, IntPtr.Zero);
         return windows.ToArray();
+    }
+
+    public static void SetControlText(IntPtr window, string text)
+    {
+        IntPtr result;
+        if (SendText(window, 0x000C, IntPtr.Zero, text, 0x0002, 5000, out result) == IntPtr.Zero ||
+            result == IntPtr.Zero)
+            throw new InvalidOperationException("The native filename edit rejected WM_SETTEXT.");
+    }
+
+    public static string GetControlText(IntPtr window)
+    {
+        var text = new StringBuilder(32768);
+        IntPtr result;
+        if (ReadText(window, 0x000D, new IntPtr(text.Capacity), text, 0x0002, 5000, out result) == IntPtr.Zero)
+            throw new InvalidOperationException("Cannot read the native filename edit.");
+        return text.ToString();
     }
 
     public static void PressKey(ushort key) => Send(new[]
@@ -233,9 +264,18 @@ function Compare-VideoSamples {
     return $changed / [double]$Before.Length
 }
 
+function Close-ApplicationCleanly {
+    if (-not $process.CloseMainWindow()) { throw 'The application did not accept a normal close request.' }
+    if (-not $process.WaitForExit(10000)) { throw 'The application did not exit cleanly within 10 seconds.' }
+    $result.exitCode = $process.ExitCode
+    if ($process.ExitCode -ne 0) { throw "The application exited with code $($process.ExitCode)." }
+    $result.checks.Add('The application closed normally with exit code 0.')
+}
+
 . (Join-Path $PSScriptRoot 'Windows-SmokeDrag.ps1')
 . (Join-Path $PSScriptRoot 'Windows-SmokeSubtitles.ps1')
 . (Join-Path $PSScriptRoot 'Windows-SmokeState.ps1')
+. (Join-Path $PSScriptRoot 'Windows-SmokePicker.ps1')
 
 $temporary = Join-Path ([IO.Path]::GetTempPath()) "ClearPlayer-smoke-$([Guid]::NewGuid().ToString('N'))"
 $process = $null
@@ -244,6 +284,7 @@ $stderrTask = $null
 $dragHelpers = [Collections.Generic.List[object]]::new()
 $result = [ordered]@{
     startedUtc = [DateTimeOffset]::UtcNow.ToString('o')
+    scenario = $Scenario
     package = [IO.Path]::GetFileName($PackagePath)
     provenance = [ordered]@{
         packageSha256 = (Get-FileHash -LiteralPath $PackagePath -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -264,6 +305,7 @@ $result = [ordered]@{
     }
     cleanupErrors = [Collections.Generic.List[string]]::new()
     subtitleRendering = 'not-run'
+    filePicker = 'not-run'
     exitCode = $null
     error = $null
 }
@@ -287,7 +329,7 @@ try {
     $start.UseShellExecute = $false
     $start.RedirectStandardOutput = $true
     $start.RedirectStandardError = $true
-    $start.ArgumentList.Add($fixture)
+    if ($Scenario -eq 'full') { $start.ArgumentList.Add($fixture) }
     $process = [Diagnostics.Process]::Start($start)
     $result.processId = $process.Id
     $stdoutTask = $process.StandardOutput.ReadToEndAsync()
@@ -299,6 +341,12 @@ try {
     [ClearPlayerSmokeWindow]::ShowWindow($process.MainWindowHandle, 9) | Out-Null
     [ClearPlayerSmokeWindow]::SetForegroundWindow($process.MainWindowHandle) | Out-Null
     $window = [Windows.Automation.AutomationElement]::FromHandle($process.MainWindowHandle)
+    if ($Scenario -eq 'file-picker') {
+        Invoke-FilePickerJourney -FixturePath $fixture
+        Close-ApplicationCleanly
+        $result.passed = $true
+        return
+    }
     $buttonCondition = [Windows.Automation.PropertyCondition]::new(
         [Windows.Automation.AutomationElement]::AutomationIdProperty, 'PlayPauseButton'
     )
@@ -620,11 +668,7 @@ try {
     $result.checks.Add('OS file dragging passed its ordinary-receiver control, replaced native-video media, appended a playable queue item, and rendered an external subtitle.')
     $result.checks.Add('The actual pixels of a single continuous subtitle disappear when disabled and return when re-enabled, without a seek input.')
 
-    if (-not $process.CloseMainWindow()) { throw 'The application did not accept a normal close request.' }
-    if (-not $process.WaitForExit(10000)) { throw 'The application did not exit cleanly within 10 seconds.' }
-    $result.exitCode = $process.ExitCode
-    if ($process.ExitCode -ne 0) { throw "The application exited with code $($process.ExitCode)." }
-    $result.checks.Add('The application closed normally with exit code 0.')
+    Close-ApplicationCleanly
     $result.passed = $true
 } catch {
     $result.error = $_.ToString()

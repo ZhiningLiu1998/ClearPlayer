@@ -238,6 +238,64 @@ public sealed class MainWindowTests
         Assert.True(session.Engine.Snapshot.IsPlaying);
     }
 
+    [AvaloniaTheory]
+    [InlineData("PlayPauseButton")]
+    [InlineData("FullscreenButton")]
+    [InlineData("PlaylistButton")]
+    public void SpaceOnAFocusedButtonOnlyTogglesPlayback(string controlName)
+    {
+        using var session = new WindowSession();
+        session.Window.OpenFiles([session.CreateFile("focused-space.mp4")]);
+        Flush();
+        var button = Control<Button>(session.Window, controlName);
+        Assert.True(button.Focus());
+        Assert.True(button.IsFocused);
+        var state = session.Window.WindowState;
+        var playlist = Control<Border>(session.Window, "PlaylistPanel");
+        var playlistVisible = playlist.IsVisible;
+
+        session.Window.KeyPressQwerty(PhysicalKey.Space, RawInputModifiers.None);
+        Flush();
+        Assert.False(session.Engine.Snapshot.IsPlaying);
+        Assert.Equal(1, session.Engine.PauseCalls);
+        session.Window.KeyReleaseQwerty(PhysicalKey.Space, RawInputModifiers.None);
+        Flush();
+
+        Assert.False(session.Engine.Snapshot.IsPlaying);
+        Assert.Equal(1, session.Engine.PauseCalls);
+        Assert.Equal(0, session.Engine.PlayCalls);
+        Assert.Equal(state, session.Window.WindowState);
+        Assert.Equal(playlistVisible, playlist.IsVisible);
+
+        KeyTap(session.Window, PhysicalKey.Space);
+        Assert.True(session.Engine.Snapshot.IsPlaying);
+        Assert.Equal(1, session.Engine.PlayCalls);
+        Assert.Equal(1, session.Engine.PauseCalls);
+        Assert.Equal(state, session.Window.WindowState);
+        Assert.Equal(playlistVisible, playlist.IsVisible);
+    }
+
+    [AvaloniaFact]
+    public void HoldingSpaceOnThePlaybackButtonOnlyTogglesOnce()
+    {
+        using var session = new WindowSession();
+        session.Window.OpenFiles([session.CreateFile("held-space.mp4")]);
+        Flush();
+        Assert.True(Control<Button>(session.Window, "PlayPauseButton").Focus());
+
+        session.Window.KeyPressQwerty(PhysicalKey.Space, RawInputModifiers.None);
+        session.Window.KeyPressQwerty(PhysicalKey.Space, RawInputModifiers.None);
+        session.Window.KeyReleaseQwerty(PhysicalKey.Space, RawInputModifiers.None);
+        Flush();
+
+        Assert.False(session.Engine.Snapshot.IsPlaying);
+        Assert.Equal(1, session.Engine.PauseCalls);
+        Assert.Equal(0, session.Engine.PlayCalls);
+        KeyTap(session.Window, PhysicalKey.Space);
+        Assert.True(session.Engine.Snapshot.IsPlaying);
+        Assert.Equal(1, session.Engine.PlayCalls);
+    }
+
     [AvaloniaFact]
     public void VolumeSliderAndMuteButtonControlTheEngine()
     {

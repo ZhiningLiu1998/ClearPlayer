@@ -10,6 +10,14 @@ on:
         required: false
         default: ''
         type: string
+      smoke_scenario:
+        description: 'Scenario for the existing candidate package; file-picker requires package_run_id'
+        required: false
+        default: full
+        type: choice
+        options:
+          - full
+          - file-picker
 
 permissions:
   contents: read
@@ -27,6 +35,9 @@ jobs:
       run:
         shell: pwsh
     steps:
+      - name: Validate targeted smoke request
+        if: github.event_name == 'workflow_dispatch' && inputs.smoke_scenario == 'file-picker'
+        run: throw 'The file-picker scenario requires package_run_id; it does not rebuild the application.'
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
@@ -109,14 +120,15 @@ jobs:
         env:
           PACKAGE_COMMIT: ${{ steps.source.outputs.package_commit }}
           PACKAGE_RUN_ID: ${{ inputs.package_run_id }}
+          SMOKE_SCENARIO: ${{ inputs.smoke_scenario }}
         run: |
           $packages = @(Get-ChildItem artifacts/packages/ClearPlayer-*-win-x64.zip)
           if ($packages.Count -ne 1) { throw 'Expected exactly one portable ZIP in the candidate artifact.' }
-          ./scripts/Test-WindowsSmoke.ps1 -PackagePath $packages[0].FullName -ScriptCommit $env:GITHUB_SHA -ExpectedPackageCommit $env:PACKAGE_COMMIT -PackageRunId $env:PACKAGE_RUN_ID
+          ./scripts/Test-WindowsSmoke.ps1 -PackagePath $packages[0].FullName -ScriptCommit $env:GITHUB_SHA -ExpectedPackageCommit $env:PACKAGE_COMMIT -PackageRunId $env:PACKAGE_RUN_ID -Scenario $env:SMOKE_SCENARIO
       - name: Upload smoke replay evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: ClearPlayer-smoke-replay-validation
+          name: ClearPlayer-smoke-${{ inputs.smoke_scenario }}-validation
           path: artifacts/validation/smoke
           if-no-files-found: warn
