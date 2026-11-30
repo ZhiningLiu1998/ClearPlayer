@@ -1,0 +1,399 @@
+$script:originalDesignDisplay = $null
+$script:designDisplayChanged = $false
+
+function Initialize-DesignDisplay {
+    Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+public static class ClearPlayerDesignDisplay
+{
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    public struct Mode
+    {
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string DeviceName;
+        public ushort SpecVersion, DriverVersion, Size, DriverExtra;
+        public uint Fields;
+        public int PositionX, PositionY;
+        public uint Orientation, FixedOutput;
+        public short Color, Duplex, YResolution, TTOption, Collate;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string FormName;
+        public ushort LogPixels;
+        public uint BitsPerPixel, Width, Height, DisplayFlags, Frequency;
+        public uint ICMMethod, ICMIntent, MediaType, DitherType, Reserved1, Reserved2;
+        public uint PanningWidth, PanningHeight;
+    }
+    [DllImport("user32.dll", EntryPoint = "EnumDisplaySettingsW", CharSet = CharSet.Unicode)]
+    private static extern bool EnumDisplaySettings(string device, int index, ref Mode mode);
+    [DllImport("user32.dll", EntryPoint = "ChangeDisplaySettingsExW", CharSet = CharSet.Unicode)]
+    private static extern int ChangeDisplaySettings(string device, ref Mode mode,
+        IntPtr window, uint flags, IntPtr parameter);
+    [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr window);
+    private static Mode Empty() => new Mode { Size = (ushort)Marshal.SizeOf<Mode>() };
+    public static Mode Current()
+    {
+        var mode = Empty();
+        if (!EnumDisplaySettings(null, -1, ref mode))
+            throw new InvalidOperationException("Cannot read the current display mode.");
+        return mode;
+    }
+    public static Mode[] Available()
+    {
+        var modes = new List<Mode>();
+        for (int index = 0; ; index++)
+        {
+            var mode = Empty();
+            if (!EnumDisplaySettings(null, index, ref mode)) break;
+            modes.Add(mode);
+        }
+        return modes.ToArray();
+    }
+    public static int Apply(Mode mode, uint flags)
+    {
+        // Only resolution and color depth; no registry update, DPI, orientation or refresh change.
+        mode.Fields = 0x001C0000;
+        return ChangeDisplaySettings(null, ref mode, IntPtr.Zero, flags, IntPtr.Zero);
+    }
+}
+'@
+    $script:originalDesignDisplay = [ClearPlayerDesignDisplay]::Current()
+    $result.designReview.display = [ordered]@{
+        originalWidth = $originalDesignDisplay.Width
+        originalHeight = $originalDesignDisplay.Height
+        dpi = [ClearPlayerDesignDisplay]::GetDpiForWindow($process.MainWindowHandle)
+        changed = $false
+        restored = $false
+    }
+    if ($originalDesignDisplay.Width -ge 1600 -and $originalDesignDisplay.Height -ge 900) { return }
+    if ($env:GITHUB_ACTIONS -ne 'true') {
+        throw 'The design gallery needs a desktop of at least 1600 × 900; it only adjusts disposable GitHub runners automatically.'
+    }
+    $modes = @([ClearPlayerDesignDisplay]::Available())
+    $modes | Select-Object Width, Height, BitsPerPixel, Frequency |
+        ConvertTo-Json | Set-Content "$EvidenceDirectory/design-display-modes.json"
+    $candidate = $modes |
+        Where-Object { $_.Width -ge 1600 -and $_.Height -ge 900 -and $_.BitsPerPixel -ge 32 } |
+        Sort-Object { $_.Width * $_.Height } | Select-Object -First 1
+    if ($null -eq $candidate) { throw 'The runner exposes no supported display mode large enough for the wide-window review.' }
+    $testResult = [ClearPlayerDesignDisplay]::Apply($candidate, 2)
+    if ($testResult -ne 0) { throw "The display driver rejected the supported mode test: $testResult." }
+    $applyResult = [ClearPlayerDesignDisplay]::Apply($candidate, 0)
+    if ($applyResult -ne 0) { throw "The temporary display mode could not be applied: $applyResult." }
+    $script:designDisplayChanged = $true
+    $result.designReview.display.changed = $true
+    $result.designReview.display.width = $candidate.Width
+    $result.designReview.display.height = $candidate.Height
+    Start-Sleep -Milliseconds 500
+}
+
+function Restore-DesignDisplay {
+    if (-not $script:designDisplayChanged) { return }
+    $restoreResult = [ClearPlayerDesignDisplay]::Apply($script:originalDesignDisplay, 0)
+    $result.designReview.display.restoreResult = $restoreResult
+    $result.designReview.display.restored = $restoreResult -eq 0
+    if ($restoreResult -ne 0) { throw "Could not restore the runner's original display mode: $restoreResult." }
+    $script:designDisplayChanged = $false
+}
+
+function Set-DesignWindowSize {
+    param([int] $Width, [int] $Height)
+    $outer = [ClearPlayerSmokeWindow+Rect]::new()
+    $client = [ClearPlayerSmokeWindow+Rect]::new()
+    if (-not [ClearPlayerSmokeWindow]::GetWindowRect($process.MainWindowHandle, [ref] $outer) -or
+        -not [ClearPlayerSmokeWindow]::GetClientRect($process.MainWindowHandle, [ref] $client)) {
+        throw 'Cannot measure the window before resizing it.'
+    }
+    $frameWidth = $outer.Right - $outer.Left - $client.Right
+    $frameHeight = $outer.Bottom - $outer.Top - $client.Bottom
+    if (-not [ClearPlayerSmokeWindow]::SetWindowPos(
+        $process.MainWindowHandle, [IntPtr]::Zero, 24, 24,
+        ($Width + $frameWidth), ($Height + $frameHeight), 0x0004)) {
+        throw 'Cannot resize the application for design review.'
+    }
+    Wait-For -Description "a $Width by $Height client area" -Condition {
+        $current = [ClearPlayerSmokeWindow+Rect]::new()
+        [ClearPlayerSmokeWindow]::GetClientRect($process.MainWindowHandle, [ref] $current) -and
+            [Math]::Abs($current.Right - $Width) -le 1 -and [Math]::Abs($current.Bottom - $Height) -le 1
+    }
+    Start-Sleep -Milliseconds 250
+}
+
+function Save-DesignLayout {
+    param([string] $Name)
+    $rect = [ClearPlayerSmokeWindow+Rect]::new()
+    if (-not [ClearPlayerSmokeWindow]::GetWindowRect($process.MainWindowHandle, [ref] $rect)) {
+        throw 'Cannot measure the application window.'
+    }
+    $client = [ClearPlayerSmokeWindow+Rect]::new()
+    $clientOrigin = [ClearPlayerSmokeWindow+Point]::new()
+    if (-not [ClearPlayerSmokeWindow]::GetClientRect($process.MainWindowHandle, [ref] $client) -or
+        -not [ClearPlayerSmokeWindow]::ClientToScreen($process.MainWindowHandle, [ref] $clientOrigin)) {
+        throw 'Cannot measure the application client area.'
+    }
+    $controls = @(
+        foreach ($id in @(
+            'PreviousButton', 'PlayPauseButton', 'NextButton', 'MuteButton', 'VolumeSlider',
+            'SeekSlider', 'SpeedButton', 'TracksButton', 'PlaylistButton', 'CompactButton',
+            'FullscreenButton', 'MoreButton', 'TimeText', 'DurationText'
+        )) {
+            $control = Find-VisibleAppControl $id
+            if ($null -eq $control) { continue }
+            $bounds = $control.Current.BoundingRectangle
+            [pscustomobject]@{
+                id = $id; name = $control.Current.Name; enabled = $control.Current.IsEnabled
+                hasKeyboardFocus = $control.Current.HasKeyboardFocus
+                x = $bounds.X; y = $bounds.Y; width = $bounds.Width; height = $bounds.Height
+            }
+        }
+    )
+    $play = @($controls | Where-Object id -eq 'PlayPauseButton')
+    if ($play.Count -ne 1) { throw 'The centered playback button is not visible.' }
+    $offset = [Math]::Abs(
+        ($play[0].x + $play[0].width / 2) - ($clientOrigin.X + $client.Right / 2))
+    $record = [ordered]@{
+        screenshot = "$Name.png"
+        title = $window.Current.Name
+        window = @{ left = $rect.Left; top = $rect.Top; right = $rect.Right; bottom = $rect.Bottom }
+        client = @{ x = $clientOrigin.X; y = $clientOrigin.Y; width = $client.Right; height = $client.Bottom }
+        dpi = [ClearPlayerDesignDisplay]::GetDpiForWindow($process.MainWindowHandle)
+        playbackCenterOffsetPixels = $offset
+        controls = $controls
+    }
+    $record | ConvertTo-Json -Depth 5 | Set-Content "$EvidenceDirectory/$Name-layout.json"
+    Save-WindowImage $Name | Out-Null
+    if ($offset -gt 1.01) { throw "Playback is $offset pixels away from the window center in $Name." }
+    $previous = @($controls | Where-Object id -eq 'PreviousButton')
+    $next = @($controls | Where-Object id -eq 'NextButton')
+    if ($previous.Count -eq 1 -and $next.Count -eq 1) {
+        $midpoint = ($previous[0].x + $previous[0].width / 2 + $next[0].x + $next[0].width / 2) / 2
+        if ([Math]::Abs($midpoint - ($play[0].x + $play[0].width / 2)) -gt 1.01) {
+            throw "Previous and next are not symmetric about playback in $Name."
+        }
+    }
+    $seek = @($controls | Where-Object id -eq 'SeekSlider')
+    if ($seek.Count -eq 1 -and
+        [Math]::Abs(($seek[0].x + $seek[0].width / 2) - ($clientOrigin.X + $client.Right / 2)) -gt 1.01) {
+        throw "The seek slider is not centered in $Name."
+    }
+    for ($first = 0; $first -lt $controls.Count; $first++) {
+        $a = $controls[$first]
+        if ($a.width -le 0 -or $a.height -le 0 -or $a.x -lt $rect.Left -or $a.y -lt $rect.Top -or
+            $a.x + $a.width -gt $rect.Right -or $a.y + $a.height -gt $rect.Bottom) {
+            throw "Control $($a.id) has unusable bounds in $Name."
+        }
+        for ($second = $first + 1; $second -lt $controls.Count; $second++) {
+            $b = $controls[$second]
+            $overlapX = [Math]::Min($a.x + $a.width, $b.x + $b.width) - [Math]::Max($a.x, $b.x)
+            $overlapY = [Math]::Min($a.y + $a.height, $b.y + $b.height) - [Math]::Max($a.y, $b.y)
+            if ($overlapX -gt 0.5 -and $overlapY -gt 0.5) {
+                throw "Controls $($a.id) and $($b.id) overlap in $Name."
+            }
+        }
+    }
+    $result.designReview.states.Add($record)
+}
+
+function Get-DesignPlaylistItems {
+    $playlist = Find-VisibleAppControl 'PlaylistList'
+    if ($null -eq $playlist) { throw 'The playlist must be open for this capture.' }
+    $condition = [Windows.Automation.PropertyCondition]::new(
+        [Windows.Automation.AutomationElement]::ControlTypeProperty,
+        [Windows.Automation.ControlType]::ListItem)
+    return @($playlist.FindAll([Windows.Automation.TreeScope]::Descendants, $condition))
+}
+
+function Invoke-DesignReviewJourney {
+    $result.designReview = [ordered]@{
+        status = 'running'
+        states = [Collections.Generic.List[object]]::new()
+        visualVerdict = 'Independent review of the captured images is required.'
+    }
+    Initialize-DesignDisplay
+    Focus-Application
+    Set-DesignWindowSize 1040 640
+    Save-DesignLayout 'design-01-empty'
+    $playlistToggle = Find-VisibleAppControl 'PlaylistButton'
+    if ($null -ne $playlistToggle -and $playlistToggle.Current.IsEnabled) {
+        Click-AppControl 'PlaylistButton'
+        Save-DesignLayout 'design-01b-empty-playlist'
+        Click-AppControl 'PlaylistButton'
+    }
+
+    # The public film is a review fixture only; it is never included in the application package.
+    $media = Join-Path $temporary 'Sintel-trailer.mp4'
+    $source = 'https://download.blender.org/durian/trailer/sintel_trailer-480p.mp4'
+    Invoke-WebRequest -Uri $source -OutFile $media -TimeoutSec 60
+    $mediaHash = (Get-FileHash -LiteralPath $media -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($mediaHash -ne 'b670602fa00934ca27c4351bb0efe7ea7a07fae57284e44226025eeed7c51254') {
+        throw 'The public Sintel review fixture changed; inspect it before updating its expected hash.'
+    }
+    [ordered]@{
+        title = 'Sintel trailer'
+        attribution = 'Copyright Blender Foundation | www.sintel.org'
+        source = $source
+        license = 'Creative Commons Attribution 3.0'
+        sha256 = $mediaHash
+    } | ConvertTo-Json | Set-Content "$EvidenceDirectory/design-media.json"
+    Invoke-FilePickerJourney -FixturePath $media
+    Save-DesignLayout 'design-02a-playing'
+    $seek = Find-VisibleAppControl 'SeekSlider'
+    $bounds = $seek.Current.BoundingRectangle
+    [ClearPlayerSmokeWindow]::ClickAt(
+        [int]($bounds.X + $bounds.Width * 0.70), [int]($bounds.Y + $bounds.Height / 2))
+    Start-Sleep -Milliseconds 750
+    Click-AppControl 'PlayPauseButton'
+    Wait-PlaybackState -Action Play -Name design-paused
+    Move-PointerInVideo -Horizontal 0.15 -Vertical 0.2
+    Save-DesignLayout 'design-02-playback'
+    $playBounds = (Find-VisibleAppControl 'PlayPauseButton').Current.BoundingRectangle
+    if (-not [ClearPlayerSmokeWindow]::SetCursorPos(
+        [int]($playBounds.X + $playBounds.Width / 2), [int]($playBounds.Y + $playBounds.Height / 2))) {
+        throw 'Cannot place the pointer on the playback control.'
+    }
+    Start-Sleep -Milliseconds 150
+    Save-WindowImage 'design-02b-play-hover' | Out-Null
+    $seekBounds = (Find-VisibleAppControl 'SeekSlider').Current.BoundingRectangle
+    [ClearPlayerSmokeWindow]::SetCursorPos(
+        [int]($seekBounds.X + $seekBounds.Width * 0.70), [int]($seekBounds.Y + $seekBounds.Height / 2)) | Out-Null
+    Start-Sleep -Milliseconds 150
+    Save-WindowImage 'design-02c-seek-hover' | Out-Null
+    Move-PointerInVideo -Horizontal 0.15 -Vertical 0.2
+
+    Click-AppControl 'PlaylistButton'
+    foreach ($name in @('Sintel trailer 中文文件名.mp4', 'Sintel trailer with a longer filename.mp4')) {
+        $copy = Join-Path $temporary $name
+        Copy-Item -LiteralPath $media -Destination $copy
+        $playlistBounds = (Find-VisibleAppControl 'PlaylistList').Current.BoundingRectangle
+        $drop = Invoke-NativeFileDrop -Name ("design-queue-" + [IO.Path]::GetFileNameWithoutExtension($name)) `
+            -MediaPath $copy -TargetX ([int]($playlistBounds.X + $playlistBounds.Width / 2)) `
+            -TargetY ([int]($playlistBounds.Y + $playlistBounds.Height / 2))
+        if ($drop.effect -ne 'Copy' -or $null -ne $drop.error) {
+            throw 'The playlist did not accept a review fixture.'
+        }
+        Focus-Application
+    }
+    Wait-For -Description 'three playlist items' -Condition { @(Get-DesignPlaylistItems).Count -eq 3 }
+    $items = @(Get-DesignPlaylistItems)
+    $selectedPoint = $items[1].GetClickablePoint()
+    [ClearPlayerSmokeWindow]::ClickAt([int]$selectedPoint.X, [int]$selectedPoint.Y)
+    Send-ApplicationKey -VirtualKey 0x28 -Name Down
+    Send-ApplicationKey -VirtualKey 0x26 -Name Up
+    $hoverPoint = $items[2].GetClickablePoint()
+    [ClearPlayerSmokeWindow]::SetCursorPos([int]$hoverPoint.X, [int]$hoverPoint.Y) | Out-Null
+    Start-Sleep -Milliseconds 200
+    Save-DesignLayout 'design-03-playlist'
+    [ClearPlayerSmokeWindow]::RightClickAt([int]$selectedPoint.X, [int]$selectedPoint.Y)
+    Start-Sleep -Milliseconds 250
+    Save-WindowImage 'design-03a-playlist-menu' | Out-Null
+    Send-ApplicationKey -VirtualKey 0x1B -Name Escape
+    Set-DesignWindowSize 1440 760
+    Save-DesignLayout 'design-03b-playlist-wide'
+    Set-DesignWindowSize 1040 640
+    Click-AppControl 'PlaylistButton'
+    Click-AppControl 'NextButton'
+    Wait-PlaybackState -Action Pause -Name design-next
+    Click-AppControl 'PreviousButton'
+    Wait-For -Description 'the resume information banner' -Condition {
+        $null -ne (Find-VisibleAppControl 'MessageActionButton')
+    }
+    Save-DesignLayout 'design-03c-resume'
+    Click-AppControl 'PlayPauseButton'
+    Wait-PlaybackState -Action Play -Name design-resume-paused
+    if ($null -ne (Find-VisibleAppControl 'MessageCloseButton')) {
+        Click-AppControl 'MessageCloseButton'
+    }
+    foreach ($menu in @(@('SpeedButton', 'design-04-speed'), @('TracksButton', 'design-05-tracks'))) {
+        Click-AppControl $menu[0]
+        Start-Sleep -Milliseconds 250
+        Save-WindowImage $menu[1] | Out-Null
+        Send-ApplicationKey -VirtualKey 0x1B -Name Escape
+    }
+    (Find-VisibleAppControl 'PlayPauseButton').SetFocus()
+    Send-ApplicationKey -VirtualKey 0x09 -Name Tab
+    Start-Sleep -Milliseconds 150
+    Save-DesignLayout 'design-05b-keyboard-focus'
+
+    Send-ApplicationKey -VirtualKey 0x70 -Name F1
+    $dialogCondition = [Windows.Automation.AndCondition]::new(
+        [Windows.Automation.PropertyCondition]::new(
+            [Windows.Automation.AutomationElement]::ProcessIdProperty, $process.Id),
+        [Windows.Automation.PropertyCondition]::new(
+            [Windows.Automation.AutomationElement]::ControlTypeProperty,
+            [Windows.Automation.ControlType]::Window)
+    )
+    Wait-For -Description 'the keyboard shortcuts window' -Condition {
+        $script:designDialog = @([Windows.Automation.AutomationElement]::RootElement.FindAll(
+            [Windows.Automation.TreeScope]::Children, $dialogCondition) |
+            Where-Object { $_.Current.Name -match 'shortcuts' }) | Select-Object -First 1
+        $null -ne $script:designDialog
+    }
+    $handle = [IntPtr]$designDialog.Current.NativeWindowHandle
+    Save-WindowImage 'design-06-shortcuts' -Handle $handle | Out-Null
+    if (-not [ClearPlayerSmokeWindow]::PostMessage($handle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)) {
+        throw 'The keyboard shortcuts window did not accept a normal close request.'
+    }
+    Wait-For -Description 'the shortcuts window closing' -Condition {
+        -not [ClearPlayerSmokeWindow]::IsWindow($handle)
+    }
+    Focus-Application
+    Set-DesignWindowSize 680 440
+    Save-DesignLayout 'design-07-medium'
+    Click-AppControl 'PlaylistButton'
+    Save-DesignLayout 'design-07b-medium-playlist'
+    Click-AppControl 'PlaylistButton'
+    Set-DesignWindowSize 480 320
+    Save-DesignLayout 'design-08-small'
+    Click-AppControl 'PlaylistButton'
+    Save-DesignLayout 'design-08b-small-playlist'
+    Click-AppControl 'PlaylistButton'
+    Click-AppControl 'CompactButton'
+    Save-DesignLayout 'design-09-mini-default'
+    Set-DesignWindowSize 320 200
+    Save-DesignLayout 'design-09-mini'
+    Send-ApplicationKey -VirtualKey 0x54 -Name T
+    Set-DesignWindowSize 1040 640
+
+    Send-ApplicationKey -VirtualKey 0x46 -Name F
+    Wait-For -Description 'full-screen mode for design review' -Condition {
+        $control = Find-VisibleAppControl 'FullscreenButton'
+        $null -ne $control -and ([Windows.Automation.TogglePattern]$control.GetCurrentPattern(
+            [Windows.Automation.TogglePattern]::Pattern)).Current.ToggleState -eq [Windows.Automation.ToggleState]::On
+    }
+    Save-DesignLayout 'design-10-fullscreen'
+    Click-AppControl 'PlaylistButton'
+    Click-AppControl 'ClearPlaylistButton'
+    Save-DesignLayout 'design-10b-fullscreen-cleared'
+    Send-ApplicationKey -VirtualKey 0x46 -Name F
+    Wait-For -Description 'leaving full screen after clearing the playlist' -Condition {
+        $control = Find-VisibleAppControl 'FullscreenButton'
+        $null -ne $control -and ([Windows.Automation.TogglePattern]$control.GetCurrentPattern(
+            [Windows.Automation.TogglePattern]::Pattern)).Current.ToggleState -eq [Windows.Automation.ToggleState]::Off
+    }
+    $result.checks.Add('The F shortcut leaves full screen after the playlist is cleared.')
+    Click-AppControl 'PlaylistButton'
+    if ($null -ne (Find-VisibleAppControl 'MessageCloseButton')) {
+        Click-AppControl 'MessageCloseButton'
+    }
+    $brokenMedia = Join-Path $temporary 'Broken video.mp4'
+    [IO.File]::WriteAllText($brokenMedia, 'This file deliberately contains no playable media.')
+    $rect = [ClearPlayerSmokeWindow+Rect]::new()
+    if (-not [ClearPlayerSmokeWindow]::GetWindowRect($process.MainWindowHandle, [ref] $rect)) {
+        throw 'Cannot locate the application before checking the error state.'
+    }
+    $drop = Invoke-NativeFileDrop -Name design-invalid-media -MediaPath $brokenMedia `
+        -TargetX ([int]($rect.Left + ($rect.Right - $rect.Left) * 0.3)) `
+        -TargetY ([int]($rect.Top + ($rect.Bottom - $rect.Top) * 0.4))
+    if ($drop.effect -ne 'Copy' -or $null -ne $drop.error) {
+        throw 'The invalid-media fixture did not reach the application.'
+    }
+    Focus-Application
+    Wait-For -Description 'a dismissible playback error' -Condition {
+        $close = Find-VisibleAppControl 'MessageCloseButton'
+        $null -ne $close -and $close.Current.IsEnabled
+    }
+    Save-DesignLayout 'design-11-error'
+    Click-AppControl 'MessageCloseButton'
+    $result.designReview.status = 'passed'
+    $result.checks.Add('Playback stays centered and visible controls do not overlap at normal, medium, small, mini and full-screen sizes, including the playlist.')
+    $result.checks.Add('Real Windows screenshots capture the empty state, film playback, playlist, menus, keyboard shortcuts, hover, keyboard focus and invalid-media error for independent visual review.')
+}

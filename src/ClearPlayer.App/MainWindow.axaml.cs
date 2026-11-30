@@ -406,8 +406,25 @@ public partial class MainWindow : Window
 
     private void ClearPlaylist()
     {
+        if (_playlist.Count == 0)
+            return;
+        var items = _playlist.Items.ToArray();
+        var current = _playlist.CurrentIndex;
         Unload();
         _playlist.Clear();
+        RefreshPlaylist();
+        ApplySnapshot(_engine.Snapshot);
+        ShowMessage("Playlist cleared", MessageKind.Info, "Undo", () => RestorePlaylist(items, current));
+    }
+
+    private void RestorePlaylist(IReadOnlyList<string> items, int current)
+    {
+        var existing = items.Where(File.Exists).ToList();
+        if (existing.Count == 0 || !Try(() => _playlist.Replace(existing)))
+            return;
+        var index = current >= 0 && current < items.Count ? existing.IndexOf(items[current]) : -1;
+        if (index > 0)
+            _playlist.Select(index);
         RefreshPlaylist();
         ApplySnapshot(_engine.Snapshot);
     }
@@ -491,12 +508,13 @@ public partial class MainWindow : Window
         if (!_seeking)
         {
             SeekSlider.Value = position;
-            TimeText.Text = FormatTime(position, hours);
+            TimeText.Text = loaded ? FormatTime(position, hours) : string.Empty;
         }
         VolumeSlider.Value = snapshot.Volume;
         _syncing = false;
         SeekSlider.IsEnabled = loaded && duration > 0;
-        DurationText.Text = FormatTime(duration, hours);
+        DurationText.Text = !loaded ? string.Empty
+            : duration > 0 ? "\u2212" + FormatTime(duration - position, hours) : FormatTime(0, hours);
         ProgressStrip.Maximum = Math.Max(1, duration);
         ProgressStrip.Value = position;
 
@@ -505,6 +523,7 @@ public partial class MainWindow : Window
         AutomationProperties.SetName(MuteButton, snapshot.IsMuted ? "Unmute" : "Mute");
         ToolTip.SetTip(MuteButton, snapshot.IsMuted ? "Unmute (M)" : "Mute (M)");
         SpeedText.Text = FormatRate(snapshot.Rate);
+        SpeedButton.Classes.Set("changed", Math.Abs(snapshot.Rate - 1f) > 0.01f);
 
         UpdateState();
         UpdateTracksMenu();
@@ -545,6 +564,10 @@ public partial class MainWindow : Window
         PlayPauseButton.IsEnabled = hasItems;
         PreviousButton.IsEnabled = index > 0;
         NextButton.IsEnabled = index >= 0 && index < _playlist.Count - 1;
+        MuteButton.IsEnabled = hasItems;
+        VolumeSlider.IsEnabled = hasItems;
+        SpeedButton.IsEnabled = hasItems;
+        FullscreenButton.IsEnabled = hasItems || WindowState == WindowState.FullScreen;
         TracksButton.IsEnabled = _loadedPath is not null;
         ClearPlaylistButton.IsEnabled = hasItems;
         Title = _loadedPath is null ? "ClearPlayer" : $"{Path.GetFileName(_loadedPath)} - ClearPlayer";
@@ -558,8 +581,8 @@ public partial class MainWindow : Window
         for (var i = 0; i < _entries.Count; i++)
             _entries[i].IsCurrent = i == _playlist.CurrentIndex;
 
-        // The selection follows the playing item unless the user is working in the list.
-        var index = select ?? (focused && selected >= 0 && selected < _entries.Count ? selected : _playlist.CurrentIndex);
+        // The selection is the user's; the playing item has its own marker.
+        var index = select ?? (selected < _entries.Count ? selected : -1);
         PlaylistList.SelectedIndex = index;
         if (focused && !PlaylistList.IsKeyboardFocusWithin)
             (PlaylistList.ContainerFromIndex(index) ?? PlaylistList).Focus(NavigationMethod.Directional);
@@ -775,6 +798,7 @@ public partial class MainWindow : Window
         FullscreenButton.IsChecked = fullscreen;
         FullscreenIcon.Data = IconGeometry(fullscreen ? "IconExitFullscreen" : "IconFullscreen");
         ToolTip.SetTip(FullscreenButton, fullscreen ? "Exit full screen (F or Esc)" : "Full screen (F)");
+        UpdateState();
     }
 
     private void SetCompact(bool compact)
@@ -823,7 +847,11 @@ public partial class MainWindow : Window
         PlaylistButton.IsChecked = open;
     }
 
-    private void UpdateWidthClasses() => Root.Classes.Set("narrow", ClientSize.Width < NarrowWidth);
+    private void UpdateWidthClasses()
+    {
+        Root.Classes.Set("narrow", ClientSize.Width < NarrowWidth);
+        PlaylistPanel.Width = Math.Round(Math.Clamp(ClientSize.Width * 0.28, 200, 300));
+    }
 
     private bool CanCollapseControls() =>
         WindowState == WindowState.FullScreen && _shown.IsPlaying && _loadedPath is not null &&
@@ -878,6 +906,9 @@ public partial class MainWindow : Window
         var none = e.KeyModifiers == KeyModifiers.None;
         var ctrl = modifiers == KeyModifiers.Control;
         var inList = PlaylistList.IsKeyboardFocusWithin;
+        var hasItems = _playlist.Count > 0;
+        // Without media, full screen cannot be entered but can always be left.
+        var fullscreen = WindowState == WindowState.FullScreen;
         switch (e.Key)
         {
             case Key.Space when none:
@@ -892,18 +923,18 @@ public partial class MainWindow : Window
             case Key.Right when none || ctrl:
                 SeekBy(ctrl ? LongSeekMs : ShortSeekMs);
                 break;
-            case Key.Up when none && !inList:
+            case Key.Up when none && !inList && hasItems:
                 ChangeVolume(VolumeStep);
                 break;
-            case Key.Down when none && !inList:
+            case Key.Down when none && !inList && hasItems:
                 ChangeVolume(-VolumeStep);
                 break;
-            case Key.M when none:
+            case Key.M when none && hasItems:
                 ToggleMute();
                 break;
-            case Key.F when none:
-            case Key.F11 when none:
-            case Key.Enter when e.KeyModifiers == KeyModifiers.Alt:
+            case Key.F when none && (hasItems || fullscreen):
+            case Key.F11 when none && (hasItems || fullscreen):
+            case Key.Enter when e.KeyModifiers == KeyModifiers.Alt && (hasItems || fullscreen):
                 SetFullscreen(WindowState != WindowState.FullScreen);
                 break;
             case Key.Escape when WindowState == WindowState.FullScreen:
@@ -917,13 +948,13 @@ public partial class MainWindow : Window
             case Key.PageUp when none && !inList:
                 PlayPrevious();
                 break;
-            case Key.OemOpenBrackets when none:
+            case Key.OemOpenBrackets when none && hasItems:
                 StepRate(-1);
                 break;
-            case Key.OemCloseBrackets when none:
+            case Key.OemCloseBrackets when none && hasItems:
                 StepRate(1);
                 break;
-            case Key.OemPlus when none:
+            case Key.OemPlus when none && hasItems:
                 SetRate(1f);
                 break;
             case Key.B when none:

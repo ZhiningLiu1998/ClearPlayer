@@ -6,7 +6,7 @@ param(
     [string] $ScriptCommit = '',
     [string] $ExpectedPackageCommit = '',
     [string] $PackageRunId = '',
-    [ValidateSet('full', 'file-picker')][string] $Scenario = 'full'
+    [ValidateSet('full', 'file-picker', 'design-review')][string] $Scenario = 'full'
 )
 . (Join-Path $PSScriptRoot 'Build-Common.ps1')
 if (-not $IsWindows) { throw 'The desktop smoke test requires an interactive Windows x64 desktop.' }
@@ -58,6 +58,10 @@ public static class ClearPlayerSmokeWindow
         public UIntPtr ExtraInfo;
     }
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out Rect rect);
+    [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr window, out Rect rect);
+    [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr window, ref Point point);
+    [DllImport("user32.dll")] public static extern bool SetWindowPos(
+        IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr window, int command);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
@@ -141,6 +145,17 @@ public static class ClearPlayerSmokeWindow
             throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error(), "The pointer could not be moved.");
         LeftButton(true);
         LeftButton(false);
+    }
+
+    public static void RightClickAt(int x, int y)
+    {
+        if (!SetCursorPos(x, y))
+            throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error(), "The pointer could not be moved.");
+        Send(new[]
+        {
+            new NativeInput { Data = new InputData { Mouse = new MouseInput { Flags = 8 } } },
+            new NativeInput { Data = new InputData { Mouse = new MouseInput { Flags = 16 } } }
+        });
     }
 
     public static void LeftButton(bool down) => Send(new[]
@@ -277,6 +292,7 @@ function Close-ApplicationCleanly {
 . (Join-Path $PSScriptRoot 'Windows-SmokeSubtitles.ps1')
 . (Join-Path $PSScriptRoot 'Windows-SmokeState.ps1')
 . (Join-Path $PSScriptRoot 'Windows-SmokePicker.ps1')
+. (Join-Path $PSScriptRoot 'Windows-SmokeDesign.ps1')
 
 $temporary = Join-Path ([IO.Path]::GetTempPath()) "ClearPlayer-smoke-$([Guid]::NewGuid().ToString('N'))"
 $process = $null
@@ -307,6 +323,7 @@ $result = [ordered]@{
     cleanupErrors = [Collections.Generic.List[string]]::new()
     subtitleRendering = 'not-run'
     filePicker = 'not-run'
+    designReview = 'not-run'
     exitCode = $null
     error = $null
 }
@@ -342,6 +359,12 @@ try {
     [ClearPlayerSmokeWindow]::ShowWindow($process.MainWindowHandle, 9) | Out-Null
     [ClearPlayerSmokeWindow]::SetForegroundWindow($process.MainWindowHandle) | Out-Null
     $window = [Windows.Automation.AutomationElement]::FromHandle($process.MainWindowHandle)
+    if ($Scenario -eq 'design-review') {
+        Invoke-DesignReviewJourney
+        Close-ApplicationCleanly
+        $result.passed = $true
+        return
+    }
     if ($Scenario -eq 'file-picker') {
         Invoke-FilePickerJourney -FixturePath $fixture
         Close-ApplicationCleanly
@@ -703,6 +726,8 @@ try {
     }
     if ($result.cleanupErrors.Count -gt 0) { $result.passed = $false }
     $result.finishedUtc = [DateTimeOffset]::UtcNow.ToString('o')
+    try { Restore-DesignDisplay }
+    catch { $result.cleanupErrors.Add("Display restoration: $_") }
     $result | ConvertTo-Json -Depth 5 | Tee-Object -FilePath "$EvidenceDirectory/smoke-result.json" | Out-Host
     if (Test-Path $temporary) { Remove-Item $temporary -Recurse -Force }
     if ($result.cleanupErrors.Count -gt 0) {

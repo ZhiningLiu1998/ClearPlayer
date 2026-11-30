@@ -11,13 +11,14 @@ on:
         default: ''
         type: string
       smoke_scenario:
-        description: 'Scenario for the existing candidate package; file-picker requires package_run_id'
+        description: 'Scenario for the existing candidate package; targeted scenarios require package_run_id'
         required: false
         default: full
         type: choice
         options:
           - full
           - file-picker
+          - design-review
 
 permissions:
   contents: read
@@ -36,8 +37,8 @@ jobs:
         shell: pwsh
     steps:
       - name: Validate targeted smoke request
-        if: github.event_name == 'workflow_dispatch' && inputs.smoke_scenario == 'file-picker'
-        run: throw 'The file-picker scenario requires package_run_id; it does not rebuild the application.'
+        if: github.event_name == 'workflow_dispatch' && inputs.smoke_scenario != 'full'
+        run: throw 'Targeted scenarios require package_run_id; they do not rebuild the application.'
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
@@ -52,17 +53,17 @@ jobs:
       - name: Play real video in the portable app
         run: >-
           ./scripts/Test-WindowsSmoke.ps1
-          -PackagePath artifacts/ClearPlayer-0.1.0-win-x64.zip
+          -PackagePath artifacts/ClearPlayer-0.1.1-win-x64.zip
           -ScriptCommit $env:GITHUB_SHA -ExpectedPackageCommit $env:GITHUB_SHA
           -PackageRunId $env:GITHUB_RUN_ID
       - name: Upload candidate portable package
         if: always() && steps.publish.outcome == 'success'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: ClearPlayer-0.1.0-win-x64
+          name: ClearPlayer-0.1.1-win-x64
           path: |
-            artifacts/ClearPlayer-0.1.0-win-x64.zip
-            artifacts/ClearPlayer-0.1.0-win-x64.zip.sha256
+            artifacts/ClearPlayer-0.1.1-win-x64.zip
+            artifacts/ClearPlayer-0.1.1-win-x64.zip.sha256
           if-no-files-found: error
           compression-level: 0
       - name: Upload test logs and screenshots
@@ -112,7 +113,8 @@ jobs:
       - name: Download the existing candidate package
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: ClearPlayer-0.1.0-win-x64
+          pattern: ClearPlayer-*-win-x64
+          merge-multiple: true
           path: artifacts/packages
           github-token: ${{ github.token }}
           run-id: ${{ inputs.package_run_id }}

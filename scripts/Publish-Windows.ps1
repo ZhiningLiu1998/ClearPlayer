@@ -3,7 +3,7 @@
 param(
     [ValidateSet('Debug', 'Release')][string] $Configuration = 'Release',
     [string] $OutputDirectory = (Join-Path $PSScriptRoot '../artifacts'),
-    [string] $Version = '0.1.0'
+    [string] $Version = '0.1.1'
 )
 . (Join-Path $PSScriptRoot 'Build-Common.ps1')
 if ($Version -notmatch '^\d+\.\d+\.\d+([-.][A-Za-z0-9.]+)?$') {

@@ -53,7 +53,7 @@ On Windows with PowerShell 7 and the .NET SDK version in `global.json`:
 
 ```powershell
 ./scripts/Build.ps1            # restore, build and run the tests
-./scripts/Publish-Windows.ps1  # creates artifacts/ClearPlayer-0.1.0-win-x64.zip
+./scripts/Publish-Windows.ps1  # creates artifacts/ClearPlayer-0.1.1-win-x64.zip
 ```
 
 ## Testing

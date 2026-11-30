@@ -66,6 +66,7 @@ public sealed class MainWindowTests
         Flush();
 
         AssertVisibleText(session.Window, message);
+        SaveScreenshot(session.Window, "open-error");
         session.Engine.OpenException = null;
         session.Window.OpenFiles([path]);
         Flush();
@@ -90,6 +91,7 @@ public sealed class MainWindowTests
         session.Engine.Update(session.Engine.Snapshot with { PositionMs = 1_000 });
         Flush();
         AssertVisibleText(session.Window, message);
+        SaveScreenshot(session.Window, "playback-error");
         Click(Control<Button>(session.Window, "PlayPauseButton"));
         Assert.False(session.Engine.Snapshot.IsPlaying);
     }
@@ -118,6 +120,25 @@ public sealed class MainWindowTests
         Assert.Equal(WindowState.Normal, session.Window.WindowState);
     }
 
+    [AvaloniaTheory]
+    [InlineData(PhysicalKey.F, RawInputModifiers.None)]
+    [InlineData(PhysicalKey.F11, RawInputModifiers.None)]
+    [InlineData(PhysicalKey.Enter, RawInputModifiers.Alt)]
+    public void FullscreenShortcutStillExitsAfterClearingThePlaylist(PhysicalKey exitKey, RawInputModifiers modifiers)
+    {
+        using var session = new WindowSession();
+        session.Window.OpenFiles([session.CreateFile("fullscreen.mp4")]);
+        Flush();
+        KeyTap(session.Window, PhysicalKey.F);
+        Assert.Equal(WindowState.FullScreen, session.Window.WindowState);
+        Click(Control<Button>(session.Window, "PlaylistButton"));
+        Click(Control<Button>(session.Window, "ClearPlaylistButton"));
+        Assert.True(Control<Button>(session.Window, "FullscreenButton").IsEffectivelyEnabled);
+
+        KeyTap(session.Window, exitKey, modifiers);
+        Assert.Equal(WindowState.Normal, session.Window.WindowState);
+    }
+
     [AvaloniaFact]
     public void PlaylistButtonsAndKeyboardNavigateTheOpenedFiles()
     {
@@ -139,6 +160,35 @@ public sealed class MainWindowTests
         Click(Control<Button>(session.Window, "ClearPlaylistButton"));
         Assert.Empty(playlist.Items);
         Assert.True(session.Engine.StopCalls > 0);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ClearingAndUndoingThePlaylistRestoresPlayableFilesAndTheCurrentItem(bool currentFileWasRemoved)
+    {
+        using var session = new WindowSession();
+        var first = session.CreateFile("first.mp4");
+        var second = session.CreateFile("second.mp4");
+        var third = session.CreateFile("third.mp4");
+        session.Window.OpenFiles([first, second, third]);
+        Flush();
+        Click(Control<Button>(session.Window, "NextButton"));
+        Assert.Equal(second, session.Engine.Snapshot.Path);
+        Click(Control<Button>(session.Window, "PlaylistButton"));
+        Click(Control<Button>(session.Window, "ClearPlaylistButton"));
+        var list = Control<ListBox>(session.Window, "PlaylistList");
+        Assert.Empty(list.Items);
+        Assert.False(session.Engine.Snapshot.IsPlaying);
+        if (currentFileWasRemoved)
+            File.Delete(second);
+
+        Click(Control<Button>(session.Window, "MessageActionButton"));
+        Assert.Equal(currentFileWasRemoved ? 2 : 3, list.Items.Count);
+        Assert.False(session.Engine.Snapshot.IsPlaying);
+        Click(Control<Button>(session.Window, "PlayPauseButton"));
+        Assert.Equal(currentFileWasRemoved ? first : second, session.Engine.Snapshot.Path);
+        Assert.True(session.Engine.Snapshot.IsPlaying);
     }
 
     [AvaloniaFact]
@@ -219,6 +269,7 @@ public sealed class MainWindowTests
 
         Assert.Equal(30_000, session.Engine.Snapshot.PositionMs);
         AssertVisibleText(session.Window, "Resumed at 0:30");
+        SaveScreenshot(session.Window, "resume-message");
         Click(Control<Button>(session.Window, "MessageActionButton"));
         Assert.Equal(0, session.Engine.Snapshot.PositionMs);
         Assert.Equal(new long[] { 30_000, 0 }, session.Engine.SeekPositions);
@@ -449,6 +500,77 @@ public sealed class MainWindowTests
         SaveScreenshot(session.Window, "minimum-window");
     }
 
+    [AvaloniaTheory]
+    [InlineData(480, 320, false, false)]
+    [InlineData(480, 320, false, true)]
+    [InlineData(680, 440, false, false)]
+    [InlineData(680, 440, false, true)]
+    [InlineData(1040, 680, false, false)]
+    [InlineData(1040, 680, false, true)]
+    [InlineData(1440, 900, false, true)]
+    [InlineData(320, 200, true, false)]
+    [InlineData(480, 320, true, false)]
+    public void PlaybackControlsStayCenteredAndDoNotOverlap(
+        int width, int height, bool compact, bool playlist)
+    {
+        using var session = new WindowSession();
+        session.Window.OpenFiles(
+            [session.CreateFile("A deliberately long movie title for checking playlist truncation 视频.mp4"),
+                session.CreateFile("second.mp4")]);
+        session.Engine.Update(session.Engine.Snapshot with { DurationMs = 13_000_000, PositionMs = 3_700_000 });
+        Flush();
+        if (compact)
+            Click(Control<Button>(session.Window, "CompactButton"));
+        session.Window.Width = width;
+        session.Window.Height = height;
+        Flush();
+        if (playlist)
+            Click(Control<Button>(session.Window, "PlaylistButton"));
+        Flush();
+
+        var play = Control<Button>(session.Window, "PlayPauseButton");
+        var playBounds = WindowBounds(play, session.Window);
+        Assert.InRange(Math.Abs(playBounds.Center.X - session.Window.ClientSize.Width / 2), 0, 1);
+        Assert.True(playBounds.Center.Y > session.Window.ClientSize.Height / 2,
+            "Playback controls must remain in the bottom part of the window.");
+
+        var names = new[]
+        {
+            "PreviousButton", "PlayPauseButton", "NextButton", "MuteButton", "VolumeSlider",
+            "SeekSlider", "SpeedButton", "TracksButton", "PlaylistButton", "CompactButton",
+            "FullscreenButton", "TimeText", "DurationText"
+        };
+        var visible = names.Select(name => Control<Avalonia.Controls.Control>(session.Window, name))
+            .Where(control => control.IsVisible && control.GetVisualAncestors().All(ancestor => ancestor.IsVisible))
+            .Select(control => (control.Name, Bounds: WindowBounds(control, session.Window)))
+            .ToArray();
+        foreach (var item in visible)
+        {
+            Assert.True(item.Bounds.Width > 0 && item.Bounds.Height > 0, $"{item.Name} has no usable bounds.");
+            Assert.InRange(item.Bounds.Left, -0.5, session.Window.ClientSize.Width - item.Bounds.Width + 0.5);
+            Assert.InRange(item.Bounds.Top, -0.5, session.Window.ClientSize.Height - item.Bounds.Height + 0.5);
+        }
+        for (var first = 0; first < visible.Length; first++)
+        for (var second = first + 1; second < visible.Length; second++)
+        {
+            var overlap = visible[first].Bounds.Intersect(visible[second].Bounds);
+            Assert.False(overlap.Width > 0.5 && overlap.Height > 0.5,
+                $"{visible[first].Name} overlaps {visible[second].Name} at {width} × {height}.");
+        }
+        foreach (var name in new[] { "PreviousButton", "NextButton" })
+        {
+            var neighbour = visible.SingleOrDefault(item => item.Name == name);
+            if (neighbour.Name is not null)
+                Assert.InRange(Math.Abs(neighbour.Bounds.Center.Y - playBounds.Center.Y), 0, 1);
+        }
+        var seekBounds = visible.Single(item => item.Name == "SeekSlider").Bounds;
+        Assert.InRange(Math.Abs(seekBounds.Center.X - playBounds.Center.X), 0, 1);
+        var neighbours = visible.Where(item => item.Name is "PreviousButton" or "NextButton").ToArray();
+        if (neighbours.Length == 2)
+            Assert.InRange(Math.Abs(neighbours.Average(item => item.Bounds.Center.X) - playBounds.Center.X), 0, 1);
+        SaveScreenshot(session.Window, $"layout-{width}-{height}-compact-{compact}-playlist-{playlist}");
+    }
+
     [AvaloniaFact]
     public void ClosingTheWindowReleasesTheEngine()
     {
@@ -464,6 +586,13 @@ public sealed class MainWindowTests
 
     private static T Control<T>(MainWindow window, string name) where T : Avalonia.Controls.Control =>
         window.FindControl<T>(name) ?? throw new Xunit.Sdk.XunitException($"Missing control: {name}");
+
+    private static Rect WindowBounds(Avalonia.Controls.Control control, Window window)
+    {
+        var origin = control.TranslatePoint(default, window);
+        Assert.NotNull(origin);
+        return new Rect(origin.Value, control.Bounds.Size);
+    }
 
     private static void Click(Avalonia.Controls.Control control)
     {
@@ -503,10 +632,10 @@ public sealed class MainWindowTests
         return Assert.IsAssignableFrom<IToggleProvider>(ControlAutomationPeer.CreatePeerForElement(item)).ToggleState;
     }
 
-    private static void KeyTap(Window window, PhysicalKey key)
+    private static void KeyTap(Window window, PhysicalKey key, RawInputModifiers modifiers = RawInputModifiers.None)
     {
-        window.KeyPressQwerty(key, RawInputModifiers.None);
-        window.KeyReleaseQwerty(key, RawInputModifiers.None);
+        window.KeyPressQwerty(key, modifiers);
+        window.KeyReleaseQwerty(key, modifiers);
         Flush();
     }
 
