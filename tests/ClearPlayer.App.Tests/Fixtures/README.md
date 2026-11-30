@@ -29,10 +29,20 @@ check the received path, changing video frames, appended queue contents, and
 the newly selected external subtitle in the accessible track menu. A single
 0–59 second cue must appear in the actual video, disappear after selecting
 Off, and return after selecting the same track without a seek. Cropped images
-and bright-pixel counts are retained; restored text must match the initially
-visible text. Track selection alone cannot pass this check. The test
+and bright-pixel counts are retained. Restored text may translate by at most
+12 horizontal and 4 vertical pixels, with at most 4 pixels of width or height
+change. After alignment, at least 90% of each image's bright samples must
+match the other image within the original 2-pixel rasterization tolerance.
+Track selection alone cannot pass this check. The test
 does not invoke the application's drop handler directly. A failed control
 receiver records application dragging as unverified and fails the smoke test.
+
+`subtitle-pixels.json` retains samples from the visible and restored caption
+screenshots of Windows run `46348970512`, plus a synthetic wrong caption
+fitted to the same bounds. Samples use a 2-pixel grid and RGB channels of at
+least 220. `scripts/Test-SubtitleComparison.ps1` checks those frames, missing
+text, missing words, mirrored text, and excessive movement or size changes.
+This comparison regression runs before each Windows desktop smoke test.
 
 The application must close normally with exit code zero. The extracted package
 is removed after the processes have exited; input records, screenshots, process

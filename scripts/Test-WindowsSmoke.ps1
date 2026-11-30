@@ -14,6 +14,7 @@ $PackagePath = (Resolve-Path $PackagePath).Path
 $EvidenceDirectory = [IO.Path]::GetFullPath($EvidenceDirectory)
 New-Item -ItemType Directory -Force $EvidenceDirectory | Out-Null
 & (Join-Path $PSScriptRoot 'Test-SmokeCallbacks.ps1') -EvidenceDirectory (Join-Path $EvidenceDirectory 'callbacks')
+& (Join-Path $PSScriptRoot 'Test-SubtitleComparison.ps1') -EvidenceDirectory (Join-Path $EvidenceDirectory 'subtitle-comparison-tests')
 Write-BuildEnvironment -OutputDirectory $EvidenceDirectory -RequireWindows
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing
 Add-Type -TypeDefinition @'
@@ -648,9 +649,10 @@ try {
     Select-SubtitleMenuChoice $selectedSubtitle
     Wait-For -Description 'the same subtitle text returning without a seek input' -Seconds 5 -Condition {
         $script:subtitleRestored = Capture-SubtitleFrame 'subtitle-restored'
-        $script:subtitleCoverage = Compare-SubtitlePixels $subtitleVisible $script:subtitleRestored
-        $ratio = $script:subtitleRestored.Pixels.Count / [double]$subtitleVisible.Pixels.Count
-        $script:subtitleCoverage -ge 0.8 -and $ratio -ge 0.7 -and $ratio -le 1.3
+        $script:subtitleComparison = Compare-SubtitlePixels $subtitleVisible $script:subtitleRestored
+        $script:subtitleComparison | ConvertTo-Json -Depth 5 -Compress |
+            Add-Content "$EvidenceDirectory/subtitle-comparisons.jsonl"
+        $script:subtitleComparison.passed
     }
     $result.subtitleRendering = [ordered]@{
         status = 'passed'
@@ -658,7 +660,8 @@ try {
         visibleBrightSamples = $subtitleVisible.Pixels.Count
         offBrightSamples = $subtitleOff.Pixels.Count
         restoredBrightSamples = $subtitleRestored.Pixels.Count
-        restoredPixelCoverage = $subtitleCoverage
+        restoredPixelCoverage = $subtitleComparison.coverage
+        comparison = $subtitleComparison
         visiblePlaybackTime = $subtitleVisible.PlaybackTime
         restoredPlaybackTime = $subtitleRestored.PlaybackTime
         singleCueSeconds = @(0, 59)
