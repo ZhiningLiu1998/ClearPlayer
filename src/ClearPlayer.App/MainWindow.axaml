@@ -163,7 +163,7 @@
     <Style Selector="Grid#Root.narrow StackPanel#TransportButtons">
       <Setter Property="Spacing" Value="4" />
     </Style>
-    <Style Selector="Grid#Root.narrow Slider#VolumeSlider, Grid#Root.narrow ToggleButton#FrostedGlassButton, Grid#Root.fullscreen ToggleButton#FrostedGlassButton">
+    <Style Selector="Grid#Root.narrow Slider#VolumeSlider, Grid#Root.noFrostSwitch ToggleButton#FrostedGlassButton, Grid#Root.fullscreen ToggleButton#FrostedGlassButton">
       <Setter Property="IsVisible" Value="False" />
     </Style>
     <!-- The mini player keeps playback, mute, mini player and full screen; B, V, L, G, [ and ] still work. -->

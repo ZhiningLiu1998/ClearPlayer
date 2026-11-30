@@ -9,6 +9,8 @@ public sealed record ShortcutGroup(string Title, params Shortcut[] Items);
 
 public partial class ShortcutsWindow : Window
 {
+    internal static readonly Shortcut FrostedGlass = new("Frosted glass", "G");
+
     internal static readonly ShortcutGroup[] Left =
     [
         new("Playback",
@@ -32,18 +34,23 @@ public partial class ShortcutsWindow : Window
             new Shortcut("Exit full screen", "Esc"),
             new Shortcut("Mini player, always on top", "T"),
             new Shortcut("Playlist", "L"),
-            new Shortcut("Frosted glass", "G")),
+            FrostedGlass),
         new("File",
             new Shortcut("Open files", "Ctrl+O"),
             new Shortcut("Keyboard shortcuts", "F1"))
     ];
 
-    public ShortcutsWindow()
+    public ShortcutsWindow() : this(frostedGlass: true) { }
+
+    /// <param name="frostedGlass">False where the frost can never work, which leaves out its key.</param>
+    public ShortcutsWindow(bool frostedGlass)
     {
         InitializeComponent();
         DarkTitleBar.Apply(this);
         LeftGroups.ItemsSource = Left;
-        RightGroups.ItemsSource = Right;
+        RightGroups.ItemsSource = frostedGlass
+            ? Right
+            : Right.Select(group => group with { Items = group.Items.Where(item => item != FrostedGlass).ToArray() }).ToArray();
     }
 
     private void OnCloseClick(object? sender, RoutedEventArgs e) => Close();

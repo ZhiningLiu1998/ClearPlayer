@@ -47,6 +47,9 @@ public partial class MainWindow : Window
     private const long LongSeekMs = 30_000;
     private const int VolumeStep = 5;
     private const double NarrowWidth = 600;
+    // Below this width the options group has no room for the frosted glass switch next to a long speed
+    // such as 1.75×; G still toggles the frost.
+    private const double FrostSwitchWidth = 640;
 
     private static readonly float[] Rates = [0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f, 3f, 4f];
 
@@ -774,7 +777,7 @@ public partial class MainWindow : Window
         _dialogOpen = true;
         try
         {
-            await new ShortcutsWindow().ShowDialog(this);
+            await new ShortcutsWindow(Backdrop.Availability != BackdropAvailability.Unsupported).ShowDialog(this);
         }
         finally
         {
@@ -873,6 +876,7 @@ public partial class MainWindow : Window
     private void UpdateWidthClasses()
     {
         Root.Classes.Set("narrow", ClientSize.Width < NarrowWidth);
+        Root.Classes.Set("noFrostSwitch", ClientSize.Width < FrostSwitchWidth);
         PlaylistPanel.Width = Math.Round(Math.Clamp(ClientSize.Width * 0.28, 200, 300));
     }
 

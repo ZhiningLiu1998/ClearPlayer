@@ -193,6 +193,30 @@ public sealed class MainWindowTests
     }
 
     [AvaloniaTheory]
+    [InlineData(600, 0.25f)]
+    [InlineData(600, 1.75f)]
+    [InlineData(620, 0.25f)]
+    [InlineData(620, 1.75f)]
+    [InlineData(640, 0.25f)]
+    [InlineData(640, 1.75f)]
+    public void LongerSpeedLabelsKeepTheUtilityGroupAwayFromPlayback(int width, float rate)
+    {
+        using var session = new WindowSession(new RestrictedBackdropPolicy());
+        session.Window.OpenFiles([session.CreateFile("layout.mp4")]);
+        session.Engine.SetRate(rate);
+        session.Window.Width = width;
+        session.Window.Height = 380;
+        Flush();
+
+        var next = WindowBounds(Control<Button>(session.Window, "NextButton"), session.Window);
+        var speed = WindowBounds(Control<Button>(session.Window, "SpeedButton"), session.Window);
+        var gap = speed.Left - next.Right;
+        Assert.True(gap >= 7.99, $"Utility gap is {gap:F2} px at width {width}, speed {rate}×.");
+        var play = WindowBounds(Control<Button>(session.Window, "PlayPauseButton"), session.Window);
+        Assert.InRange(Math.Abs(play.Center.X - session.Window.ClientSize.Width / 2), 0, 1);
+    }
+
+    [AvaloniaTheory]
     [InlineData(PhysicalKey.F, RawInputModifiers.None)]
     [InlineData(PhysicalKey.F11, RawInputModifiers.None)]
     [InlineData(PhysicalKey.Enter, RawInputModifiers.Alt)]

@@ -121,7 +121,7 @@ function Set-DesignWindowSize {
 }
 
 function Save-DesignLayout {
-    param([string] $Name)
+    param([string] $Name, [switch] $RequireUtilityGap)
     if (('ClearBackdropFixture' -as [type]) -and [ClearBackdropFixture]::IsRunning) {
         [ClearBackdropFixture]::PlaceBehind($process.MainWindowHandle)
         Start-Sleep -Milliseconds 100
@@ -156,6 +156,11 @@ function Save-DesignLayout {
     if ($play.Count -ne 1) { throw 'The centered playback button is not visible.' }
     $offset = [Math]::Abs(
         ($play[0].x + $play[0].width / 2) - ($clientOrigin.X + $client.Right / 2))
+    $next = @($controls | Where-Object id -eq 'NextButton')
+    $speed = @($controls | Where-Object id -eq 'SpeedButton')
+    $utilityGap = if ($next.Count -eq 1 -and $speed.Count -eq 1) {
+        $speed[0].x - ($next[0].x + $next[0].width)
+    } else { $null }
     $record = [ordered]@{
         screenshot = "$Name.png"
         title = $window.Current.Name
@@ -163,13 +168,16 @@ function Save-DesignLayout {
         client = @{ x = $clientOrigin.X; y = $clientOrigin.Y; width = $client.Right; height = $client.Bottom }
         dpi = [ClearPlayerDesignDisplay]::GetDpiForWindow($process.MainWindowHandle)
         playbackCenterOffsetPixels = $offset
+        utilityGapPixels = $utilityGap
         controls = $controls
     }
     $record | ConvertTo-Json -Depth 5 | Set-Content "$EvidenceDirectory/$Name-layout.json"
     Save-WindowImage $Name | Out-Null
     if ($offset -gt 1.01) { throw "Playback is $offset pixels away from the window center in $Name." }
+    if ($RequireUtilityGap -and ($null -eq $utilityGap -or $utilityGap -lt 7.99)) {
+        throw "The playback and utility groups are only $utilityGap pixels apart in $Name."
+    }
     $previous = @($controls | Where-Object id -eq 'PreviousButton')
-    $next = @($controls | Where-Object id -eq 'NextButton')
     if ($previous.Count -eq 1 -and $next.Count -eq 1) {
         $midpoint = ($previous[0].x + $previous[0].width / 2 + $next[0].x + $next[0].width / 2) / 2
         if ([Math]::Abs($midpoint - ($play[0].x + $play[0].width / 2)) -gt 1.01) {

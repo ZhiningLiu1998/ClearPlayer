@@ -74,9 +74,15 @@ function Invoke-BackdropPlayerJourney {
     }
     Set-BackdropToggle $window $true
     Click-AppControl 'PlaylistButton'
-    foreach ($size in @(@(780, 500), @(600, 380), @(480, 320))) {
+    foreach ($rateLabel in @('1.25×', '1.5×', '1.75×')) {
+        Send-ApplicationKey -VirtualKey 0xDD -Name ']'
+        Wait-For -Description "playback speed $rateLabel" -Condition {
+            (Find-VisibleAppControl 'SpeedText').Current.Name -eq $rateLabel
+        }
+    }
+    foreach ($size in @(@(780, 500), @(600, 380), @(620, 380), @(640, 380), @(480, 320))) {
         Set-DesignWindowSize $size[0] $size[1]
-        Save-DesignLayout "glass-size-$($size[0])"
+        Save-DesignLayout "glass-size-$($size[0])" -RequireUtilityGap:($size[0] -ge 600)
     }
     Set-DesignWindowSize 980 640
     Send-ApplicationKey -VirtualKey 0x47 -Name G

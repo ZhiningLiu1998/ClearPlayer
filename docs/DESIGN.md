@@ -178,7 +178,8 @@ below 4.5:1, so light frosted chrome carries accent only as glyphs.
 ## Small windows
 
 Small windows reduce spacing and hide secondary controls before anything else; every function stays
-reachable through a visible control or a shortcut. ClearPlayer below 600 px uses 12 px edges and
-28 px option buttons and hides the volume slider and the frosted glass switch (key G); the mini
-player also hides speed, audio and subtitles, and playlist (their keys still work). ClearArchive below 640 px hides the packed and
+reachable through a visible control or a shortcut. ClearPlayer hides the frosted glass switch below
+640 px, in the mini player and in full screen (key G); below 600 px it uses 12 px edges and 28 px
+option buttons and hides the volume slider; the mini player also hides speed, audio and subtitles,
+and playlist (their keys still work). ClearArchive below 640 px hides the packed and
 modified columns, shortens the path and gives the overwrite option and the actions their own row.
