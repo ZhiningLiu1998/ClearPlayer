@@ -86,6 +86,12 @@ public static class ClearBackdropFixture
     [DllImport("user32.dll")]
     public static extern uint GetDpiForWindow(IntPtr window);
     [DllImport("user32.dll")]
+    private static extern int GetSystemMetrics(int index);
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmIsCompositionEnabled([MarshalAs(UnmanagedType.Bool)] out bool enabled);
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmGetWindowAttribute(IntPtr window, uint attribute, out int value, int size);
+    [DllImport("user32.dll")]
     private static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")]
     private static extern bool SetForegroundWindow(IntPtr window);
@@ -115,6 +121,25 @@ public static class ClearBackdropFixture
     private const uint ChangePattern = 0x8001;
 
     public static bool IsRunning { get { return handle != IntPtr.Zero; } }
+
+    public sealed class NativeState
+    {
+        public int CompositionResult;
+        public bool CompositionEnabled;
+        public int HostBackdropResult;
+        public int HostBackdropEnabled;
+        public bool RemoteSession;
+    }
+
+    public static NativeState ReadNativeState(IntPtr applicationWindow)
+    {
+        var state = new NativeState();
+        state.CompositionResult = DwmIsCompositionEnabled(out state.CompositionEnabled);
+        state.HostBackdropResult = DwmGetWindowAttribute(
+            applicationWindow, 17, out state.HostBackdropEnabled, sizeof(int));
+        state.RemoteSession = GetSystemMetrics(0x1000) != 0;
+        return state;
+    }
 
     public static void ScrollWheel(IntPtr applicationWindow, int x, int y, int delta)
     {

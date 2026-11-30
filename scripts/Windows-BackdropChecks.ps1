@@ -267,6 +267,16 @@ function Invoke-BackdropComparison {
     Initialize-BackdropValidation
     New-Item -ItemType Directory -Force -Path $EvidenceDirectory | Out-Null
     $ApplicationProcess.Refresh()
+    $desktop = [ordered]@{
+        native = [ClearBackdropFixture]::ReadNativeState($ApplicationProcess.MainWindowHandle)
+        videoControllers = @()
+    }
+    try {
+        $desktop.videoControllers = @(Get-CimInstance Win32_VideoController -ErrorAction Stop |
+            Select-Object Name, AdapterCompatibility, DriverVersion, Status)
+    } catch {
+        $desktop['videoControllerError'] = $_.Exception.Message
+    }
     $result = [ordered]@{
         workload = $Workload
         osVersion = [Environment]::OSVersion.Version.ToString()
@@ -278,6 +288,8 @@ function Invoke-BackdropComparison {
         offDifference = $null
         onDifference = $null
         nativeBackdropObserved = $false
+        desktop = $desktop
+        nativeStates = @()
         originalPreference = if ([bool](& $CanEnable)) { [bool](& $ReadPreference) } else { $null }
         cleanupSucceeded = $false
         status = 'running'
@@ -294,6 +306,10 @@ function Invoke-BackdropComparison {
             & $SetPreference $enabled | Out-Null
             if ([bool](& $ReadPreference) -ne $enabled) {
                 throw 'The appearance preference did not match the switch state.'
+            }
+            $result.nativeStates += [pscustomobject]@{
+                frosted = $enabled
+                native = [ClearBackdropFixture]::ReadNativeState($ApplicationProcess.MainWindowHandle)
             }
             $prefix = if ($enabled) { 'on' } else { 'off' }
             [ClearBackdropFixture]::SetPattern(0)
