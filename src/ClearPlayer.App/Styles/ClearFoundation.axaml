@@ -1,0 +1,275 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <!-- Clear design foundation, shared by ClearPlayer and ClearArchive; see docs/DESIGN.md.
+       Both repositories keep an identical copy. Include it first in Application.Styles: it also
+       loads FluentTheme. Theme brushes are read with DynamicResource so live theme changes apply. -->
+  <Styles.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Light">
+          <SolidColorBrush x:Key="SurfaceBaseBrush" Color="#F5F5F7" />
+          <SolidColorBrush x:Key="SurfaceListBrush" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="SurfaceElevatedBrush" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="BannerInfoBrush" Color="#EEF2F9" />
+          <SolidColorBrush x:Key="BannerDangerBrush" Color="#FCEBEA" />
+          <SolidColorBrush x:Key="SeparatorBrush" Color="#1A000000" />
+          <SolidColorBrush x:Key="ElevatedBorderBrush" Color="#24000000" />
+          <SolidColorBrush x:Key="TextPrimaryBrush" Color="#1D1D20" />
+          <SolidColorBrush x:Key="TextSecondaryBrush" Color="#606068" />
+          <SolidColorBrush x:Key="TextTertiaryBrush" Color="#A1A1A8" />
+          <SolidColorBrush x:Key="IconSecondaryBrush" Color="#48484E" />
+          <SolidColorBrush x:Key="FillHoverBrush" Color="#0A000000" />
+          <SolidColorBrush x:Key="FillPressedBrush" Color="#14000000" />
+          <SolidColorBrush x:Key="FillSelectedBrush" Color="#0F000000" />
+          <SolidColorBrush x:Key="SelectionBrush" Color="#242F6FE0" />
+          <SolidColorBrush x:Key="SelectionHoverBrush" Color="#302F6FE0" />
+          <SolidColorBrush x:Key="AccentTextBrush" Color="#2F6FE0" />
+          <SolidColorBrush x:Key="DangerBrush" Color="#D93025" />
+          <SolidColorBrush x:Key="SuccessBrush" Color="#1E8E3E" />
+          <SolidColorBrush x:Key="TrackBrush" Color="#1F000000" />
+          <SolidColorBrush x:Key="TrackFillBrush" Color="#1D1D20" />
+          <SolidColorBrush x:Key="PushBrush" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="PushHoverBrush" Color="#F7F7F9" />
+          <SolidColorBrush x:Key="PushPressedBrush" Color="#ECECEF" />
+          <SolidColorBrush x:Key="PushBorderBrush" Color="#24000000" />
+          <SolidColorBrush x:Key="DisabledBorderBrush" Color="#1F000000" />
+          <StaticResource x:Key="MenuFlyoutPresenterBackground" ResourceKey="SurfaceElevatedBrush" />
+          <StaticResource x:Key="MenuFlyoutPresenterBorderBrush" ResourceKey="ElevatedBorderBrush" />
+          <StaticResource x:Key="MenuFlyoutItemBackgroundPointerOver" ResourceKey="FillHoverBrush" />
+          <StaticResource x:Key="MenuFlyoutItemBackgroundPressed" ResourceKey="FillPressedBrush" />
+          <StaticResource x:Key="MenuFlyoutItemForeground" ResourceKey="TextPrimaryBrush" />
+          <StaticResource x:Key="MenuFlyoutItemForegroundPointerOver" ResourceKey="TextPrimaryBrush" />
+          <StaticResource x:Key="MenuFlyoutItemForegroundPressed" ResourceKey="TextPrimaryBrush" />
+          <StaticResource x:Key="MenuFlyoutItemForegroundDisabled" ResourceKey="TextSecondaryBrush" />
+          <StaticResource x:Key="MenuFlyoutItemKeyboardAcceleratorTextForeground" ResourceKey="TextSecondaryBrush" />
+          <StaticResource x:Key="MenuFlyoutItemKeyboardAcceleratorTextForegroundPointerOver" ResourceKey="TextSecondaryBrush" />
+          <StaticResource x:Key="ToolTipBackground" ResourceKey="SurfaceElevatedBrush" />
+          <StaticResource x:Key="ToolTipBorderBrush" ResourceKey="ElevatedBorderBrush" />
+          <StaticResource x:Key="ToolTipForeground" ResourceKey="TextPrimaryBrush" />
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Dark">
+          <SolidColorBrush x:Key="SurfaceBaseBrush" Color="#141416" />
+          <SolidColorBrush x:Key="SurfaceListBrush" Color="#19191C" />
+          <SolidColorBrush x:Key="SurfaceElevatedBrush" Color="#2A2A2E" />
+          <SolidColorBrush x:Key="BannerInfoBrush" Color="#2A2A2E" />
+          <SolidColorBrush x:Key="BannerDangerBrush" Color="#33191C" />
+          <SolidColorBrush x:Key="SeparatorBrush" Color="#17FFFFFF" />
+          <SolidColorBrush x:Key="ElevatedBorderBrush" Color="#1FFFFFFF" />
+          <SolidColorBrush x:Key="TextPrimaryBrush" Color="#F2F2F5" />
+          <SolidColorBrush x:Key="TextSecondaryBrush" Color="#A1A1A8" />
+          <SolidColorBrush x:Key="TextTertiaryBrush" Color="#6E6E76" />
+          <SolidColorBrush x:Key="IconSecondaryBrush" Color="#D1D1D6" />
+          <SolidColorBrush x:Key="FillHoverBrush" Color="#12FFFFFF" />
+          <SolidColorBrush x:Key="FillPressedBrush" Color="#1FFFFFFF" />
+          <SolidColorBrush x:Key="FillSelectedBrush" Color="#1AFFFFFF" />
+          <SolidColorBrush x:Key="SelectionBrush" Color="#384C8DFF" />
+          <SolidColorBrush x:Key="SelectionHoverBrush" Color="#484C8DFF" />
+          <SolidColorBrush x:Key="AccentTextBrush" Color="#8AB4FF" />
+          <SolidColorBrush x:Key="DangerBrush" Color="#FF6B6B" />
+          <SolidColorBrush x:Key="SuccessBrush" Color="#57C470" />
+          <SolidColorBrush x:Key="TrackBrush" Color="#2EFFFFFF" />
+          <SolidColorBrush x:Key="TrackFillBrush" Color="#F2F2F5" />
+          <SolidColorBrush x:Key="PushBrush" Color="#14FFFFFF" />
+          <SolidColorBrush x:Key="PushHoverBrush" Color="#1FFFFFFF" />
+          <SolidColorBrush x:Key="PushPressedBrush" Color="#29FFFFFF" />
+          <SolidColorBrush x:Key="PushBorderBrush" Color="#00000000" />
+          <SolidColorBrush x:Key="DisabledBorderBrush" Color="#1AFFFFFF" />
+          <StaticResource x:Key="MenuFlyoutPresenterBackground" ResourceKey="SurfaceElevatedBrush" />
+          <StaticResource x:Key="MenuFlyoutPresenterBorderBrush" ResourceKey="ElevatedBorderBrush" />
+          <StaticResource x:Key="MenuFlyoutItemBackgroundPointerOver" ResourceKey="FillHoverBrush" />
+          <StaticResource x:Key="MenuFlyoutItemBackgroundPressed" ResourceKey="FillPressedBrush" />
+          <StaticResource x:Key="MenuFlyoutItemForeground" ResourceKey="TextPrimaryBrush" />
+          <StaticResource x:Key="MenuFlyoutItemForegroundPointerOver" ResourceKey="TextPrimaryBrush" />
+          <StaticResource x:Key="MenuFlyoutItemForegroundPressed" ResourceKey="TextPrimaryBrush" />
+          <StaticResource x:Key="MenuFlyoutItemForegroundDisabled" ResourceKey="TextSecondaryBrush" />
+          <StaticResource x:Key="MenuFlyoutItemKeyboardAcceleratorTextForeground" ResourceKey="TextSecondaryBrush" />
+          <StaticResource x:Key="MenuFlyoutItemKeyboardAcceleratorTextForegroundPointerOver" ResourceKey="TextSecondaryBrush" />
+          <StaticResource x:Key="ToolTipBackground" ResourceKey="SurfaceElevatedBrush" />
+          <StaticResource x:Key="ToolTipBorderBrush" ResourceKey="ElevatedBorderBrush" />
+          <StaticResource x:Key="ToolTipForeground" ResourceKey="TextPrimaryBrush" />
+        </ResourceDictionary>
+      </ResourceDictionary.ThemeDictionaries>
+
+      <!-- Accent: the same in both themes. Filled buttons darken on hover and press, so white
+           text keeps at least 4.7:1. -->
+      <SolidColorBrush x:Key="AccentBrush" Color="#4C8DFF" />
+      <SolidColorBrush x:Key="AccentFillBrush" Color="#2F6FE0" />
+      <SolidColorBrush x:Key="AccentFillHoverBrush" Color="#2A64CC" />
+      <SolidColorBrush x:Key="AccentFillPressedBrush" Color="#2559B6" />
+      <SolidColorBrush x:Key="OnAccentBrush" Color="#FFFFFF" />
+
+      <!-- Type: Windows UI fonts with CJK fallbacks; 12 captions, 13 body and controls, 15 titles. -->
+      <FontFamily x:Key="ContentControlThemeFontFamily">Segoe UI, Microsoft YaHei UI, Yu Gothic UI, Malgun Gothic, Microsoft JhengHei UI, $Default</FontFamily>
+      <x:Double x:Key="CaptionFontSize">12</x:Double>
+      <x:Double x:Key="BodyFontSize">13</x:Double>
+      <x:Double x:Key="TitleFontSize">15</x:Double>
+      <StaticResource x:Key="ControlContentThemeFontSize" ResourceKey="BodyFontSize" />
+
+      <!-- Shape: 6 for controls and rows, 10 for menus, dialogs and cards. -->
+      <CornerRadius x:Key="ControlCornerRadius">6</CornerRadius>
+      <CornerRadius x:Key="OverlayCornerRadius">10</CornerRadius>
+
+      <!-- Menus and tooltips: 4 px inset, 28 px items, hairline separators. -->
+      <Thickness x:Key="FlyoutBorderThemePadding">4</Thickness>
+      <Thickness x:Key="MenuFlyoutScrollerMargin">0</Thickness>
+      <Thickness x:Key="MenuFlyoutItemThemePaddingNarrow">8,5,12,6</Thickness>
+      <Thickness x:Key="MenuFlyoutSeparatorThemePadding">8,4</Thickness>
+      <Thickness x:Key="MenuIconPresenterMargin">0,0,8,0</Thickness>
+      <x:Double x:Key="MenuFlyoutThemeMinHeight">28</x:Double>
+      <Thickness x:Key="ToolTipBorderThemePadding">8,4,8,5</Thickness>
+
+      <!-- Status and dismiss glyphs, 20-unit grid: 1.5 px strokes on n.25/n.75 lines. -->
+      <StreamGeometry x:Key="IconInfo">M2.75,10 A7.25,7.25 0 1 1 17.25,10 A7.25,7.25 0 1 1 2.75,10 Z M9.75,8.75 V13.75 M9.75,6.25 L9.75,6.3</StreamGeometry>
+      <StreamGeometry x:Key="IconError">M2.75,10 A7.25,7.25 0 1 1 17.25,10 A7.25,7.25 0 1 1 2.75,10 Z M9.75,5.75 V10.75 M9.75,13.75 L9.75,13.8</StreamGeometry>
+      <StreamGeometry x:Key="IconClose">M5.75,5.75 L14.25,14.25 M14.25,5.75 L5.75,14.25</StreamGeometry>
+
+      <!-- Keyboard focus: a 2 px accent ring just outside the control, radius + 2. -->
+      <FocusAdornerTemplate x:Key="FocusRing">
+        <Border Margin="-2" BorderThickness="2" CornerRadius="8" BorderBrush="{DynamicResource AccentBrush}"
+                AdornerLayer.IsClipEnabled="False" />
+      </FocusAdornerTemplate>
+    </ResourceDictionary>
+  </Styles.Resources>
+
+  <FluentTheme>
+    <FluentTheme.Palettes>
+      <ColorPaletteResources x:Key="Light" Accent="#FF2F6FE0" RegionColor="#FFF5F5F7" ErrorText="#FFD93025" />
+      <ColorPaletteResources x:Key="Dark" Accent="#FF2F6FE0" RegionColor="#FF141416" ErrorText="#FFFF6B6B" />
+    </FluentTheme.Palettes>
+  </FluentTheme>
+
+  <Style Selector=":is(Window)">
+    <Setter Property="FontFamily" Value="{StaticResource ContentControlThemeFontFamily}" />
+    <Setter Property="FontSize" Value="{StaticResource BodyFontSize}" />
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+  </Style>
+
+  <!-- One focus ring; it appears for keyboard focus only. -->
+  <Style Selector="Button, ToggleButton, ListBoxItem, CheckBox, TextBox, Slider">
+    <Setter Property="FocusAdorner" Value="{StaticResource FocusRing}" />
+  </Style>
+
+  <!-- Icon buttons: 32 px (28 small), transparent until hovered; toggles show the accent glyph. -->
+  <Style Selector="Button.icon, ToggleButton.icon">
+    <Setter Property="Width" Value="32" />
+    <Setter Property="Height" Value="32" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="CornerRadius" Value="{StaticResource ControlCornerRadius}" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Foreground" Value="{DynamicResource IconSecondaryBrush}" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Button.icon.small">
+    <Setter Property="Width" Value="28" />
+    <Setter Property="Height" Value="28" />
+  </Style>
+  <Style Selector="Button.icon /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.icon /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource IconSecondaryBrush}" />
+  </Style>
+  <Style Selector="Button.icon:pointerover /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.icon:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource FillHoverBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+  </Style>
+  <Style Selector="Button.icon:pressed /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.icon:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource FillPressedBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+  </Style>
+  <Style Selector="ToggleButton.icon:checked /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource FillSelectedBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
+  </Style>
+  <Style Selector="ToggleButton.icon:checked:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource FillPressedBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
+  </Style>
+  <Style Selector="Button.icon:disabled /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.icon:disabled /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource TextTertiaryBrush}" />
+  </Style>
+
+  <!-- Push and primary buttons: 32 px. One primary button per view. -->
+  <Style Selector="Button.push, Button.primary">
+    <Setter Property="Height" Value="32" />
+    <Setter Property="MinWidth" Value="80" />
+    <Setter Property="Padding" Value="16,0" />
+    <Setter Property="CornerRadius" Value="{StaticResource ControlCornerRadius}" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Button.push">
+    <Setter Property="Background" Value="{DynamicResource PushBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource PushBorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+  </Style>
+  <Style Selector="Button.push:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource PushHoverBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource PushBorderBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+  </Style>
+  <Style Selector="Button.push:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource PushPressedBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource PushBorderBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+  </Style>
+  <Style Selector="Button.primary">
+    <Setter Property="Background" Value="{DynamicResource AccentFillBrush}" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+  <Style Selector="Button.primary:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource AccentFillHoverBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}" />
+  </Style>
+  <Style Selector="Button.primary:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource AccentFillPressedBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}" />
+  </Style>
+  <!-- Disabled: dimmed label and a hairline outline, no fill. -->
+  <Style Selector="Button.push:disabled /template/ ContentPresenter#PART_ContentPresenter, Button.primary:disabled /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="{DynamicResource DisabledBorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="Foreground" Value="{DynamicResource TextTertiaryBrush}" />
+  </Style>
+
+  <!-- Text actions, as in banners. -->
+  <Style Selector="Button.link">
+    <Setter Property="Height" Value="28" />
+    <Setter Property="Padding" Value="8,0" />
+    <Setter Property="CornerRadius" Value="{StaticResource ControlCornerRadius}" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Button.link:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource FillHoverBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
+  </Style>
+  <Style Selector="Button.link:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource FillPressedBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
+  </Style>
+
+  <!-- Menus and tooltips: elevated surface; menus radius 10, items and tooltips radius 6. -->
+  <Style Selector="ContextMenu">
+    <Setter Property="Background" Value="{DynamicResource SurfaceElevatedBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource ElevatedBorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="{StaticResource OverlayCornerRadius}" />
+    <Setter Property="Padding" Value="4" />
+  </Style>
+  <Style Selector="MenuFlyoutPresenter Separator, ContextMenu Separator">
+    <Setter Property="Background" Value="{DynamicResource SeparatorBrush}" />
+  </Style>
+  <Style Selector="ToolTip">
+    <Setter Property="CornerRadius" Value="{StaticResource ControlCornerRadius}" />
+  </Style>
+</Styles>

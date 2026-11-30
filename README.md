@@ -21,9 +21,9 @@ It plays local files. There are no accounts, telemetry or ads.
 | Action | Keys |
 | --- | --- |
 | Play or pause | Space |
-| Back or forward 5 seconds | ← / → |
-| Back or forward 30 seconds | Ctrl+← / Ctrl+→ |
-| Volume up or down | ↑ / ↓ |
+| Back or forward 5 seconds | Left / Right |
+| Back or forward 30 seconds | Ctrl+Left / Ctrl+Right |
+| Volume up or down | Up / Down |
 | Mute | M |
 | Slower or faster | [ / ] |
 | Normal speed | = |
@@ -44,21 +44,23 @@ Download `ClearPlayer-<version>-win-x64.zip` from the
 `ClearPlayer.exe`. .NET does not need to be installed. The package is not signed, so Windows SmartScreen
 may ask for confirmation.
 
-Each push to `main` also builds the same ZIP in the Windows workflow and keeps it, with test logs and
-screenshots, as workflow artifacts for verification.
-
 ## Build from source
 
 On Windows with PowerShell 7 and the .NET SDK version in `global.json`:
 
 ```powershell
 ./scripts/Build.ps1            # restore, build and run the tests
-./scripts/Publish-Windows.ps1  # creates artifacts/ClearPlayer-0.1.1-win-x64.zip
+./scripts/Publish-Windows.ps1  # creates artifacts/ClearPlayer-<version>-win-x64.zip
 ```
+
+The interface follows the design standard shared with ClearArchive, described in
+[docs/DESIGN.md](docs/DESIGN.md).
 
 ## Testing
 
-The Windows workflow in `.github/workflows/windows.yml` runs on every push to `main` and on demand:
+Build and test locally first. The Windows workflow in `.github/workflows/windows.yml` runs only when it
+is started by hand (`workflow_dispatch`), on a standard `windows-2022` runner; run it for a release
+candidate after the local checks pass. A full run does the following:
 
 1. `scripts/Build.ps1` builds the solution and runs the core tests, including LibVLC decoding of H.264,
    HEVC, VP9 and AV1 samples, and the UI tests, which drive the main window with a simulated player.
@@ -70,7 +72,10 @@ The Windows workflow in `.github/workflows/windows.yml` runs on every push to `m
    video and on the playlist open and queue; that an external subtitle can be turned off and on; and that
    the app closes with exit code 0.
 
-The results, logs and screenshots of each run are on the repository's Actions page.
+The `smoke_scenario` input adds the `file-picker` or `design-review` check after the smoke test in the
+same build. With `package_run_id`, the workflow skips the build and runs only the selected scenario on
+the package of that completed run. Packages, logs and screenshots are kept as workflow artifacts for
+3 days.
 
 These checks do not cover hardware (GPU) decoding, sound from a physical audio device, high-DPI scaling
 or multiple monitors.

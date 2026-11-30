@@ -1,8 +1,6 @@
 name: Windows build and test
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
     inputs:
       package_run_id:
@@ -11,7 +9,7 @@ on:
         default: ''
         type: string
       smoke_scenario:
-        description: 'Scenario for the existing candidate package; targeted scenarios require package_run_id'
+        description: 'Extra check after a full build, or the only scenario when reusing a package'
         required: false
         default: full
         type: choice
@@ -25,7 +23,7 @@ permissions:
 
 jobs:
   windows:
-    if: github.event_name != 'workflow_dispatch' || inputs.package_run_id == ''
+    if: github.event.repository.private == false && inputs.package_run_id == ''
     runs-on: windows-2022
     timeout-minutes: 30
     env:
@@ -36,9 +34,6 @@ jobs:
       run:
         shell: pwsh
     steps:
-      - name: Validate targeted smoke request
-        if: github.event_name == 'workflow_dispatch' && inputs.smoke_scenario != 'full'
-        run: throw 'Targeted scenarios require package_run_id; they do not rebuild the application.'
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
@@ -49,23 +44,42 @@ jobs:
         run: ./scripts/Build.ps1
       - name: Publish portable Windows package
         id: publish
-        run: ./scripts/Publish-Windows.ps1
+        run: |
+          ./scripts/Publish-Windows.ps1
+          $package = Get-Content artifacts/validation/publish/package.json -Raw | ConvertFrom-Json
+          "package_path=artifacts/$($package.archive)" | Add-Content $env:GITHUB_OUTPUT
+          "artifact_name=$([IO.Path]::GetFileNameWithoutExtension($package.archive))" | Add-Content $env:GITHUB_OUTPUT
       - name: Play real video in the portable app
+        env:
+          PACKAGE_PATH: ${{ steps.publish.outputs.package_path }}
         run: >-
           ./scripts/Test-WindowsSmoke.ps1
-          -PackagePath artifacts/ClearPlayer-0.1.1-win-x64.zip
+          -PackagePath $env:PACKAGE_PATH
           -ScriptCommit $env:GITHUB_SHA -ExpectedPackageCommit $env:GITHUB_SHA
           -PackageRunId $env:GITHUB_RUN_ID
+      - name: Capture optional targeted UI evidence
+        if: inputs.smoke_scenario != 'full'
+        env:
+          PACKAGE_PATH: ${{ steps.publish.outputs.package_path }}
+          SMOKE_SCENARIO: ${{ inputs.smoke_scenario }}
+        run: >-
+          ./scripts/Test-WindowsSmoke.ps1
+          -PackagePath $env:PACKAGE_PATH
+          -EvidenceDirectory (Join-Path 'artifacts/validation' $env:SMOKE_SCENARIO)
+          -ScriptCommit $env:GITHUB_SHA -ExpectedPackageCommit $env:GITHUB_SHA
+          -PackageRunId $env:GITHUB_RUN_ID
+          -Scenario $env:SMOKE_SCENARIO
       - name: Upload candidate portable package
         if: always() && steps.publish.outcome == 'success'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: ClearPlayer-0.1.1-win-x64
+          name: ${{ steps.publish.outputs.artifact_name }}
           path: |
-            artifacts/ClearPlayer-0.1.1-win-x64.zip
-            artifacts/ClearPlayer-0.1.1-win-x64.zip.sha256
+            ${{ steps.publish.outputs.package_path }}
+            ${{ steps.publish.outputs.package_path }}.sha256
           if-no-files-found: error
           compression-level: 0
+          retention-days: 3
       - name: Upload test logs and screenshots
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -73,9 +87,10 @@ jobs:
           name: ClearPlayer-validation
           path: artifacts/validation
           if-no-files-found: warn
+          retention-days: 3
 
   existing-package-smoke:
-    if: github.event_name == 'workflow_dispatch' && inputs.package_run_id != ''
+    if: github.event.repository.private == false && inputs.package_run_id != ''
     runs-on: windows-2022
     timeout-minutes: 15
     permissions:
@@ -134,3 +149,4 @@ jobs:
           name: ClearPlayer-smoke-${{ inputs.smoke_scenario }}-validation
           path: artifacts/validation/smoke
           if-no-files-found: warn
+          retention-days: 3

@@ -5,61 +5,11 @@
              Name="ClearPlayer"
              RequestedThemeVariant="Dark">
   <Application.Resources>
-    <!-- Visual tokens; see the shared design notes. -->
+    <!-- ClearPlayer-only values; shared tokens and styles are in Styles/ClearFoundation.axaml. -->
     <SolidColorBrush x:Key="SurfaceContentBrush" Color="#FF000000" />
-    <SolidColorBrush x:Key="SurfaceBaseBrush" Color="#FF141416" />
-    <SolidColorBrush x:Key="SurfaceSidebarBrush" Color="#FF19191C" />
-    <SolidColorBrush x:Key="SurfaceElevatedBrush" Color="#FF2A2A2E" />
-    <SolidColorBrush x:Key="SurfaceDangerBrush" Color="#FF33191C" />
-    <SolidColorBrush x:Key="SeparatorBrush" Color="#17FFFFFF" />
-    <SolidColorBrush x:Key="ElevatedBorderBrush" Color="#1FFFFFFF" />
-    <SolidColorBrush x:Key="TextPrimaryBrush" Color="#FFF2F2F5" />
-    <SolidColorBrush x:Key="TextSecondaryBrush" Color="#FFA1A1A8" />
-    <SolidColorBrush x:Key="TextTertiaryBrush" Color="#FF6E6E76" />
-    <SolidColorBrush x:Key="IconSecondaryBrush" Color="#FFD1D1D6" />
-    <SolidColorBrush x:Key="FillHoverBrush" Color="#12FFFFFF" />
-    <SolidColorBrush x:Key="FillPressedBrush" Color="#1FFFFFFF" />
-    <SolidColorBrush x:Key="FillSelectedBrush" Color="#1AFFFFFF" />
-    <SolidColorBrush x:Key="SelectionBrush" Color="#384C8DFF" />
-    <SolidColorBrush x:Key="SelectionHoverBrush" Color="#484C8DFF" />
-    <SolidColorBrush x:Key="AccentBrush" Color="#FF4C8DFF" />
-    <SolidColorBrush x:Key="AccentFillBrush" Color="#FF2F6FE0" />
-    <SolidColorBrush x:Key="AccentFillHoverBrush" Color="#FF3B7BEA" />
-    <SolidColorBrush x:Key="AccentFillPressedBrush" Color="#FF2862C8" />
-    <SolidColorBrush x:Key="AccentTextBrush" Color="#FF8AB4FF" />
-    <SolidColorBrush x:Key="DangerBrush" Color="#FFFF6B6B" />
-    <SolidColorBrush x:Key="TrackBrush" Color="#2EFFFFFF" />
-    <SolidColorBrush x:Key="TrackFillBrush" Color="#FFF2F2F5" />
 
-    <!-- Fluent overrides so built-in controls follow the same tokens. -->
-    <FontFamily x:Key="ContentControlThemeFontFamily">Segoe UI, Microsoft YaHei UI, Yu Gothic UI, Malgun Gothic, Microsoft JhengHei UI, $Default</FontFamily>
-    <x:Double x:Key="ControlContentThemeFontSize">13</x:Double>
-    <CornerRadius x:Key="ControlCornerRadius">6</CornerRadius>
-    <CornerRadius x:Key="OverlayCornerRadius">10</CornerRadius>
-    <Thickness x:Key="FlyoutBorderThemePadding">4</Thickness>
-    <Thickness x:Key="MenuFlyoutScrollerMargin">0</Thickness>
-    <Thickness x:Key="MenuFlyoutItemThemePaddingNarrow">8,5,12,6</Thickness>
-    <Thickness x:Key="MenuFlyoutSeparatorThemePadding">8,4</Thickness>
-    <Thickness x:Key="MenuIconPresenterMargin">0,0,8,0</Thickness>
-    <x:Double x:Key="MenuFlyoutThemeMinHeight">28</x:Double>
-    <StaticResource x:Key="MenuFlyoutPresenterBackground" ResourceKey="SurfaceElevatedBrush" />
-    <StaticResource x:Key="MenuFlyoutPresenterBorderBrush" ResourceKey="ElevatedBorderBrush" />
-    <StaticResource x:Key="MenuFlyoutItemBackgroundPointerOver" ResourceKey="FillHoverBrush" />
-    <StaticResource x:Key="MenuFlyoutItemBackgroundPressed" ResourceKey="FillPressedBrush" />
-    <StaticResource x:Key="MenuFlyoutItemForeground" ResourceKey="TextPrimaryBrush" />
-    <StaticResource x:Key="MenuFlyoutItemForegroundPointerOver" ResourceKey="TextPrimaryBrush" />
-    <StaticResource x:Key="MenuFlyoutItemForegroundPressed" ResourceKey="TextPrimaryBrush" />
-    <StaticResource x:Key="MenuFlyoutItemForegroundDisabled" ResourceKey="TextSecondaryBrush" />
-    <StaticResource x:Key="MenuFlyoutItemKeyboardAcceleratorTextForeground" ResourceKey="TextSecondaryBrush" />
-    <StaticResource x:Key="MenuFlyoutItemKeyboardAcceleratorTextForegroundPointerOver" ResourceKey="TextSecondaryBrush" />
-    <StaticResource x:Key="ToolTipBackground" ResourceKey="SurfaceElevatedBrush" />
-    <StaticResource x:Key="ToolTipBorderBrush" ResourceKey="ElevatedBorderBrush" />
-    <StaticResource x:Key="ToolTipForeground" ResourceKey="TextPrimaryBrush" />
-    <Thickness x:Key="ToolTipBorderThemePadding">8,4,8,5</Thickness>
-
-    <!-- Icons. Utility icons use a 20-unit grid and render at 20 px: straight strokes sit on n.25 or
-         n.75 so each line keeps one full pixel. Transport glyphs are filled; play and pause use a
-         28-unit grid. -->
+    <!-- Icons on a 20-unit grid, rendered at 20 px (see docs/DESIGN.md). Transport glyphs are
+         filled; play and pause use a 28-unit grid. -->
     <StreamGeometry x:Key="IconPlay">M7.5,5.3 C7.5,3.9 9,3.1 10.2,3.8 L24.6,12.5 C25.8,13.2 25.8,14.8 24.6,15.5 L10.2,24.2 C9,24.9 7.5,24.1 7.5,22.7 Z</StreamGeometry>
     <StreamGeometry x:Key="IconPause">M8,4 H11 A1,1 0 0 1 12,5 V23 A1,1 0 0 1 11,24 H8 A1,1 0 0 1 7,23 V5 A1,1 0 0 1 8,4 Z M17,4 H20 A1,1 0 0 1 21,5 V23 A1,1 0 0 1 20,24 H17 A1,1 0 0 1 16,23 V5 A1,1 0 0 1 17,4 Z</StreamGeometry>
     <StreamGeometry x:Key="IconPrevious">M2,3 H4 V17 H2 Z M18,3.6 C18,2.6 16.9,2 16,2.6 L6.4,9.2 C5.7,9.6 5.7,10.4 6.4,10.8 L16,17.4 C16.9,18 18,17.4 18,16.4 Z</StreamGeometry>
@@ -76,94 +26,32 @@
     <StreamGeometry x:Key="IconExitFullscreen">M7.75,3.75 V6.75 A1,1 0 0 1 6.75,7.75 H3.75 M16.25,7.75 H13.25 A1,1 0 0 1 12.25,6.75 V3.75 M12.25,16.25 V13.25 A1,1 0 0 1 13.25,12.25 H16.25 M3.75,12.25 H6.75 A1,1 0 0 1 7.75,13.25 V16.25</StreamGeometry>
     <StreamGeometry x:Key="IconAdd">M9.75,4.25 V15.25 M4.25,9.75 H15.25</StreamGeometry>
     <StreamGeometry x:Key="IconTrash">M3.75,5.75 H16.25 M8.25,5.75 V4.25 A0.5,0.5 0 0 1 8.75,3.75 H11.25 A0.5,0.5 0 0 1 11.75,4.25 V5.75 M5.25,5.75 L6,15.25 A1,1 0 0 0 7,16.25 H13 A1,1 0 0 0 14,15.25 L14.75,5.75</StreamGeometry>
-    <StreamGeometry x:Key="IconClose">M5.75,5.75 L14.25,14.25 M14.25,5.75 L5.75,14.25</StreamGeometry>
-    <StreamGeometry x:Key="IconInfo">M2.75,10 A7.25,7.25 0 1 1 17.25,10 A7.25,7.25 0 1 1 2.75,10 Z M9.75,8.75 V13.75 M9.75,6.25 L9.75,6.3</StreamGeometry>
-    <StreamGeometry x:Key="IconError">M2.75,10 A7.25,7.25 0 1 1 17.25,10 A7.25,7.25 0 1 1 2.75,10 Z M9.75,5.75 V10.75 M9.75,13.75 L9.75,13.8</StreamGeometry>
     <!-- 16-unit menu checkmark and 14-unit now-playing marker. -->
     <StreamGeometry x:Key="IconCheck">M3.5,8.5 L6.5,11.5 L12.5,4.75</StreamGeometry>
     <StreamGeometry x:Key="IconNowPlaying">M2,6 H4 V12 H2 Z M6,3 H8 V12 H6 Z M10,7 H12 V12 H10 Z</StreamGeometry>
   </Application.Resources>
 
   <Application.Styles>
-    <FluentTheme>
-      <FluentTheme.Palettes>
-        <ColorPaletteResources x:Key="Dark" Accent="#FF4C8DFF" RegionColor="#FF141416" ErrorText="#FFFF6B6B" />
-      </FluentTheme.Palettes>
-    </FluentTheme>
+    <StyleInclude Source="/Styles/ClearFoundation.axaml" />
 
-    <Style Selector=":is(Window)">
-      <Setter Property="FontFamily" Value="{StaticResource ContentControlThemeFontFamily}" />
-      <Setter Property="FontSize" Value="13" />
-      <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
-    </Style>
     <Style Selector="TextBlock.caption">
-      <Setter Property="FontSize" Value="12" />
-      <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
+      <Setter Property="FontSize" Value="{StaticResource CaptionFontSize}" />
+      <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
     </Style>
     <Style Selector="TextBlock.heading">
       <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
 
-    <!-- Buttons share one radius, one hover fill and one focus ring. -->
-    <Style Selector="Button, ToggleButton">
-      <Setter Property="FocusAdorner">
-        <FocusAdornerTemplate>
-          <Border Margin="-2" BorderThickness="2" CornerRadius="8" BorderBrush="{StaticResource AccentBrush}" AdornerLayer.IsClipEnabled="False" />
-        </FocusAdornerTemplate>
-      </Setter>
-    </Style>
-
-    <Style Selector="Button.icon, ToggleButton.icon">
-      <Setter Property="Width" Value="32" />
-      <Setter Property="Height" Value="32" />
-      <Setter Property="Padding" Value="0" />
-      <Setter Property="Background" Value="Transparent" />
-      <Setter Property="BorderThickness" Value="0" />
-      <Setter Property="CornerRadius" Value="6" />
-      <Setter Property="Foreground" Value="{StaticResource IconSecondaryBrush}" />
-      <Setter Property="HorizontalContentAlignment" Value="Center" />
-      <Setter Property="VerticalContentAlignment" Value="Center" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-    </Style>
     <Style Selector="Button.icon c|Icon, ToggleButton.icon c|Icon">
       <Setter Property="Width" Value="20" />
       <Setter Property="Height" Value="20" />
     </Style>
-    <Style Selector="Button.icon.small">
-      <Setter Property="Width" Value="28" />
-      <Setter Property="Height" Value="28" />
-    </Style>
-    <Style Selector="Button.icon /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.icon /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="Transparent" />
-      <Setter Property="Foreground" Value="{StaticResource IconSecondaryBrush}" />
-    </Style>
-    <Style Selector="Button.icon:pointerover /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.icon:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="{StaticResource FillHoverBrush}" />
-      <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
-    </Style>
-    <Style Selector="Button.icon:pressed /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.icon:pressed /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="{StaticResource FillPressedBrush}" />
-      <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
-    </Style>
-    <Style Selector="ToggleButton.icon:checked /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="{StaticResource FillSelectedBrush}" />
-      <Setter Property="Foreground" Value="{StaticResource AccentTextBrush}" />
-    </Style>
-    <Style Selector="ToggleButton.icon:checked:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="{StaticResource FillPressedBrush}" />
-      <Setter Property="Foreground" Value="{StaticResource AccentTextBrush}" />
-    </Style>
-    <Style Selector="Button.icon:disabled /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.icon:disabled /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="Transparent" />
-      <Setter Property="Foreground" Value="{StaticResource TextTertiaryBrush}" />
-    </Style>
-
     <!-- Media transport: round targets, primary larger, all pure white. -->
     <Style Selector="Button.transport">
       <Setter Property="Width" Value="36" />
       <Setter Property="Height" Value="36" />
       <Setter Property="CornerRadius" Value="18" />
-      <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
       <Setter Property="FocusAdorner">
         <FocusAdornerTemplate>
           <Border Margin="-2" BorderThickness="2" CornerRadius="20" BorderBrush="{StaticResource AccentBrush}" AdornerLayer.IsClipEnabled="False" />
@@ -172,20 +60,20 @@
     </Style>
     <Style Selector="Button.transport /template/ ContentPresenter#PART_ContentPresenter">
       <Setter Property="Background" Value="Transparent" />
-      <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
       <Setter Property="BorderThickness" Value="0" />
     </Style>
     <Style Selector="Button.transport:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="{StaticResource FillHoverBrush}" />
-      <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+      <Setter Property="Background" Value="{DynamicResource FillHoverBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
     </Style>
     <Style Selector="Button.transport:pressed /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="{StaticResource FillPressedBrush}" />
-      <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+      <Setter Property="Background" Value="{DynamicResource FillPressedBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
     </Style>
     <Style Selector="Button.transport:disabled /template/ ContentPresenter#PART_ContentPresenter">
       <Setter Property="Background" Value="Transparent" />
-      <Setter Property="Foreground" Value="{StaticResource TextTertiaryBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource TextTertiaryBrush}" />
     </Style>
     <Style Selector="Button.transport c|Icon">
       <Setter Property="Width" Value="20" />
@@ -212,96 +100,23 @@
       <Setter Property="Width" Value="NaN" />
       <Setter Property="MinWidth" Value="40" />
       <Setter Property="Padding" Value="6,0" />
-      <Setter Property="FontSize" Value="13" />
     </Style>
     <Style Selector="Button.icon.value.changed /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Foreground" Value="{StaticResource AccentTextBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
     </Style>
 
-    <!-- The one filled button of a view. -->
-    <Style Selector="Button.primary">
-      <Setter Property="MinHeight" Value="32" />
-      <Setter Property="Padding" Value="16,0" />
-      <Setter Property="CornerRadius" Value="6" />
-      <Setter Property="FontWeight" Value="SemiBold" />
-      <Setter Property="HorizontalContentAlignment" Value="Center" />
-      <Setter Property="VerticalContentAlignment" Value="Center" />
-    </Style>
-    <Style Selector="Button.primary /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="{StaticResource AccentFillBrush}" />
-      <Setter Property="Foreground" Value="White" />
-      <Setter Property="BorderThickness" Value="0" />
-    </Style>
-    <Style Selector="Button.primary:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="{StaticResource AccentFillHoverBrush}" />
-      <Setter Property="Foreground" Value="White" />
-    </Style>
-    <Style Selector="Button.primary:pressed /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="{StaticResource AccentFillPressedBrush}" />
-      <Setter Property="Foreground" Value="White" />
-    </Style>
-
-    <!-- Neutral push button for dialogs. -->
-    <Style Selector="Button.secondary">
-      <Setter Property="MinHeight" Value="32" />
-      <Setter Property="MinWidth" Value="80" />
-      <Setter Property="Padding" Value="16,0" />
-      <Setter Property="CornerRadius" Value="6" />
-      <Setter Property="HorizontalContentAlignment" Value="Center" />
-      <Setter Property="VerticalContentAlignment" Value="Center" />
-    </Style>
-    <Style Selector="Button.secondary /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="{StaticResource FillSelectedBrush}" />
-      <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
-      <Setter Property="BorderThickness" Value="0" />
-    </Style>
-    <Style Selector="Button.secondary:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="{StaticResource FillPressedBrush}" />
-      <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
-    </Style>
-    <Style Selector="Button.secondary:pressed /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="#29FFFFFF" />
-      <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
-    </Style>
-
-    <Style Selector="Button.link">
-      <Setter Property="Background" Value="Transparent" />
-      <Setter Property="BorderThickness" Value="0" />
-      <Setter Property="Padding" Value="6,3" />
-      <Setter Property="CornerRadius" Value="6" />
-      <Setter Property="FontSize" Value="12" />
-      <Setter Property="Foreground" Value="{StaticResource AccentTextBrush}" />
-    </Style>
-    <Style Selector="Button.link /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="Transparent" />
-      <Setter Property="Foreground" Value="{StaticResource AccentTextBrush}" />
-    </Style>
-    <Style Selector="Button.link:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="{StaticResource FillHoverBrush}" />
-      <Setter Property="Foreground" Value="{StaticResource AccentTextBrush}" />
-    </Style>
-    <Style Selector="Button.link:pressed /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="{StaticResource FillPressedBrush}" />
-    </Style>
-
-    <!-- Menus: checkmarks for the current choice, dimmed section titles, hairline separators. -->
+    <!-- Menus: a checkmark for the current choice and dimmed section titles. -->
     <Style Selector="MenuItem:checked:radio /template/ ContentControl#PART_ToggleIconPresenter">
       <Setter Property="Content">
         <Template>
           <c:Icon Data="{StaticResource IconCheck}" Width="16" Height="16" DesignSize="16"
-                  Foreground="{StaticResource AccentTextBrush}" />
+                  Foreground="{DynamicResource AccentTextBrush}" />
         </Template>
       </Setter>
     </Style>
     <Style Selector="MenuItem.section">
-      <Setter Property="FontSize" Value="12" />
+      <Setter Property="FontSize" Value="{StaticResource CaptionFontSize}" />
       <Setter Property="FontWeight" Value="SemiBold" />
-    </Style>
-    <Style Selector="MenuFlyoutPresenter Separator">
-      <Setter Property="Background" Value="{StaticResource SeparatorBrush}" />
-    </Style>
-    <Style Selector="ToolTip">
-      <Setter Property="CornerRadius" Value="6" />
     </Style>
   </Application.Styles>
 </Application>

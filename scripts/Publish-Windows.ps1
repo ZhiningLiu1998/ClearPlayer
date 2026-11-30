@@ -3,9 +3,14 @@
 param(
     [ValidateSet('Debug', 'Release')][string] $Configuration = 'Release',
     [string] $OutputDirectory = (Join-Path $PSScriptRoot '../artifacts'),
-    [string] $Version = '0.1.1'
+    [string] $Version = ''
 )
 . (Join-Path $PSScriptRoot 'Build-Common.ps1')
+$repository = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
+if (!$Version) {
+    [xml] $properties = Get-Content (Join-Path $repository 'Directory.Build.props') -Raw
+    $Version = [string]$properties.Project.PropertyGroup.Version
+}
 if ($Version -notmatch '^\d+\.\d+\.\d+([-.][A-Za-z0-9.]+)?$') {
     throw 'Version must be a semantic version such as 0.1.0 or 0.1.0-preview.1.'
 }
@@ -13,11 +18,10 @@ $OutputDirectory = [IO.Path]::GetFullPath($OutputDirectory)
 $packageName = "ClearPlayer-$Version-win-x64"
 $publishDirectory = Join-Path $OutputDirectory $packageName
 $evidence = Join-Path $OutputDirectory 'validation/publish'
-$repository = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 Push-Location $repository
 try {
     Write-BuildEnvironment -OutputDirectory $evidence
-    foreach ($required in @('LICENSE', 'README.md', 'THIRD_PARTY_NOTICES.md', 'licenses')) {
+    foreach ($required in @('LICENSE', 'README.md', 'THIRD_PARTY_NOTICES.md', 'licenses', 'docs/DESIGN.md')) {
         if (-not (Test-Path (Join-Path $repository $required))) {
             throw "The repository is missing a required package document: $required."
         }
@@ -79,6 +83,9 @@ try {
     foreach ($name in @('LICENSE', 'README.md', 'THIRD_PARTY_NOTICES.md')) {
         Copy-Item (Join-Path $repository $name) (Join-Path $publishDirectory $name)
     }
+    $designDirectory = Join-Path $publishDirectory 'docs'
+    New-Item -ItemType Directory -Force $designDirectory | Out-Null
+    Copy-Item (Join-Path $repository 'docs/DESIGN.md') $designDirectory
     Copy-Item (Join-Path $repository 'licenses') (Join-Path $publishDirectory 'licenses') -Recurse
     $runtimeConfig = Get-Content $runtimeConfigs[0].FullName -Raw | ConvertFrom-Json
     $runtimeVersion = @($runtimeConfig.runtimeOptions.includedFrameworks |
