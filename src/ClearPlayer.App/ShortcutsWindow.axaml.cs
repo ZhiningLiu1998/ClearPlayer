@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Clear.Appearance;
 using Avalonia.Interactivity;
 
 namespace ClearPlayer.App;
@@ -47,6 +48,7 @@ public partial class ShortcutsWindow : Window
     {
         InitializeComponent();
         DarkTitleBar.Apply(this);
+        WindowCorners.Attach(this);
         LeftGroups.ItemsSource = Left;
         RightGroups.ItemsSource = frostedGlass
             ? Right

@@ -160,8 +160,51 @@ function Save-BackdropClient {
     }
 }
 
+function Save-BackdropCaption {
+    param([Diagnostics.Process] $ApplicationProcess, [string] $Path)
+    $ApplicationProcess.Refresh()
+    $handle = $ApplicationProcess.MainWindowHandle
+    $client = [ClearBackdropFixture]::ClientBounds($handle)
+    $outer = New-Object ClearBackdropFixture+Rect
+    if (-not [ClearBackdropFixture]::GetWindowRect($handle, [ref]$outer)) {
+        throw 'Cannot locate the application caption.'
+    }
+    $scale = [ClearBackdropFixture]::GetDpiForWindow($handle) / 96.0
+    $width = [int](64 * $scale)
+    $height = [int](8 * $scale)
+    $x = [int](($outer.Left + $outer.Right - $width) / 2)
+    $y = $client.Top - [int](12 * $scale)
+    $root = [Windows.Automation.AutomationElement]::FromHandle($handle)
+    $titleId = [Windows.Automation.PropertyCondition]::new(
+        [Windows.Automation.AutomationElement]::AutomationIdProperty, 'WindowTitleText')
+    $title = $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $titleId)
+    $captionKind = 'native'
+    if ($null -ne $title -and -not $title.Current.IsOffscreen) {
+        $captionKind = 'app-frame'
+        $bounds = $title.Current.BoundingRectangle
+        $y = [int]($bounds.Y + ($bounds.Height - $height) / 2)
+        if ($bounds.Height -lt $height -or $y -lt $client.Top -or $y + $height -gt $client.Top + 40 * $scale) {
+            throw 'The app-drawn caption is outside its expected visible title-bar area.'
+        }
+    } elseif ($y -lt $outer.Top -or $y + $height -gt $client.Top) {
+        throw 'The normal window has no measurable native or app-drawn caption.'
+    }
+    $bitmap = New-Object Drawing.Bitmap $width, $height
+    $graphics = [Drawing.Graphics]::FromImage($bitmap)
+    try {
+        # Hit testing can work even when the caption is invisible. Check its actual pixels.
+        $graphics.CopyFromScreen($x, $y, 0, 0, $bitmap.Size)
+        $bitmap.Save($Path, [Drawing.Imaging.ImageFormat]::Png)
+    } finally {
+        $graphics.Dispose()
+        $bitmap.Dispose()
+    }
+    @{ x = $x; y = $y; width = $width; height = $height; dpi = 96 * $scale; captionKind = $captionKind } |
+        ConvertTo-Json | Set-Content ([IO.Path]::ChangeExtension($Path, '.json')) -Encoding utf8
+}
+
 function Compare-BackdropClients {
-    param([string] $First, [string] $Second)
+    param([string] $First, [string] $Second, [int] $Inset = 8)
     $a = [Drawing.Bitmap]::FromFile($First)
     $b = [Drawing.Bitmap]::FromFile($Second)
     try {
@@ -172,8 +215,8 @@ function Compare-BackdropClients {
         [long] $changed = 0
         [long] $samples = 0
         # Exclude rounded corners and sample at a step that does not alias the fixture grid.
-        for ($y = 8; $y -lt $a.Height - 8; $y += 3) {
-            for ($x = 8; $x -lt $a.Width - 8; $x += 3) {
+        for ($y = $Inset; $y -lt $a.Height - $Inset; $y += 3) {
+            for ($x = $Inset; $x -lt $a.Width - $Inset; $x += 3) {
                 $left = $a.GetPixel($x, $y)
                 $right = $b.GetPixel($x, $y)
                 $delta = [Math]::Abs([int]$left.R - [int]$right.R) +
@@ -201,7 +244,8 @@ function Assert-BackdropOpaqueSurface {
         [string] $EvidenceDirectory,
         [string] $ExpectedColor,
         [ValidateSet('top', 'bottom')][string] $Edge,
-        [double] $Dpi
+        [double] $Dpi,
+        [double] $TopOffset = 0
     )
     $samples = @()
     $matches = $true
@@ -210,7 +254,7 @@ function Assert-BackdropOpaqueSurface {
         try {
             $inset = [int](24 * $Dpi / 96)
             $edgeInset = [int](4 * $Dpi / 96)
-            $y = if ($Edge -eq 'top') { $edgeInset } else { $image.Height - $edgeInset - 1 }
+            $y = if ($Edge -eq 'top') { [int]($TopOffset * $Dpi / 96) + $edgeInset } else { $image.Height - $edgeInset - 1 }
             foreach ($x in @($inset, [int]($image.Width / 2), ($image.Width - $inset - 1))) {
                 # These small patches are inside the chrome padding, away from controls and rounded corners.
                 for ($dy = 0; $dy -lt 3; $dy++) {
@@ -226,7 +270,7 @@ function Assert-BackdropOpaqueSurface {
             $image.Dispose()
         }
     }
-    $record = [ordered]@{ expectedColor = $ExpectedColor; exactMatch = $matches; samples = $samples }
+    $record = [ordered]@{ expectedColor = $ExpectedColor; topOffset = $TopOffset; exactMatch = $matches; samples = $samples }
     $record | ConvertTo-Json -Depth 5 |
         Set-Content (Join-Path $EvidenceDirectory 'opaque-surface.json') -Encoding utf8
     if (-not $matches) { throw "The original exe chrome is not the opaque design color $ExpectedColor." }
@@ -358,6 +402,8 @@ function Invoke-BackdropComparison {
         samples = @()
         offDifference = $null
         onDifference = $null
+        captionDifference = $null
+        opaqueCaptionVerified = $false
         nativeBackdropObserved = $false
         fallbackVerified = $false
         desktop = $desktop
@@ -384,10 +430,16 @@ function Invoke-BackdropComparison {
             [ClearBackdropFixture]::SetPattern(0)
             Start-Sleep -Milliseconds 600
             Save-BackdropClient -ApplicationProcess $ApplicationProcess -Path "$EvidenceDirectory/$prefix-a-client.png"
+            if (-not $enabled) {
+                Save-BackdropCaption -ApplicationProcess $ApplicationProcess -Path "$EvidenceDirectory/off-a-caption.png"
+            }
             & $CaptureWindow "frosted-$prefix-a"
             [ClearBackdropFixture]::SetPattern(1)
             Start-Sleep -Milliseconds 600
             Save-BackdropClient -ApplicationProcess $ApplicationProcess -Path "$EvidenceDirectory/$prefix-b-client.png"
+            if (-not $enabled) {
+                Save-BackdropCaption -ApplicationProcess $ApplicationProcess -Path "$EvidenceDirectory/off-b-caption.png"
+            }
             & $CaptureWindow "frosted-$prefix-b"
             $difference = Compare-BackdropClients "$EvidenceDirectory/$prefix-a-client.png" "$EvidenceDirectory/$prefix-b-client.png"
             if ($enabled) { $result.onDifference = $difference }
@@ -397,6 +449,14 @@ function Invoke-BackdropComparison {
             $result.offDifference.changedFraction -gt 0.01) {
             throw 'Changing the window behind affected the supposedly opaque application.'
         }
+        $result.captionDifference = Compare-BackdropClients "$EvidenceDirectory/off-a-caption.png" `
+            "$EvidenceDirectory/off-b-caption.png" -Inset 0
+        if ($result.captionDifference.samples -eq 0 -or
+            $result.captionDifference.meanChannelDifference -gt 0.3 -or
+            $result.captionDifference.changedFraction -gt 0.01) {
+            throw 'The native caption reveals the window behind; inspect the frame screenshots.'
+        }
+        $result.opaqueCaptionVerified = $true
         $result.fallbackVerified = $true
         if (-not $result.nativeBackdropAvailable) {
             $result.status = 'unsupported'

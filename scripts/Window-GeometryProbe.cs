@@ -29,10 +29,41 @@ public static class ClearWindowGeometryProbe
     }
 
     [StructLayout(LayoutKind.Sequential)]
+    private struct KeyboardInput
+    {
+        public ushort Key, Scan;
+        public uint Flags, Time;
+        public UIntPtr ExtraInfo;
+    }
+
+    [StructLayout(LayoutKind.Explicit)]
+    private struct InputData
+    {
+        [FieldOffset(0)] public MouseInput Mouse;
+        [FieldOffset(0)] public KeyboardInput Keyboard;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     private struct Input
     {
         public uint Type;
-        public MouseInput Mouse;
+        public InputData Data;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct GuiThreadInfo
+    {
+        public uint Size, Flags;
+        public IntPtr Active, Focus, Capture, MenuOwner, MoveSize, Caret;
+        public Rect CaretBounds;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MonitorInfo
+    {
+        public uint Size;
+        public Rect Bounds, WorkArea;
+        public uint Flags;
     }
 
     public sealed class CornerRow
@@ -44,7 +75,7 @@ public static class ClearWindowGeometryProbe
     public sealed class Observation
     {
         public Rect WindowBounds, FrameBounds, RegionBounds;
-        public uint Dpi;
+        public uint Dpi, WindowStyle, ExtendedStyle;
         public bool Maximized, Minimized;
         public int FrameBoundsResult, CornerPreferenceResult, CornerPreference, RegionKind;
         public List<CornerRow> RegionRows = new List<CornerRow>();
@@ -59,6 +90,26 @@ public static class ClearWindowGeometryProbe
     private static extern bool IsZoomed(IntPtr window);
     [DllImport("user32.dll")]
     private static extern bool IsIconic(IntPtr window);
+    [DllImport("user32.dll")]
+    private static extern bool SetForegroundWindow(IntPtr window);
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
+    private static extern IntPtr GetWindowLongPtr(IntPtr window, int index);
+    [DllImport("user32.dll")]
+    private static extern uint GetDoubleClickTime();
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetSystemMenu(IntPtr window, bool revert);
+    [DllImport("user32.dll")]
+    private static extern uint GetMenuState(IntPtr menu, uint item, uint flags);
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool GetGUIThreadInfo(uint threadId, ref GuiThreadInfo info);
+    [DllImport("user32.dll")]
+    private static extern IntPtr MonitorFromWindow(IntPtr window, uint flags);
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorInfo info);
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool PostMessage(IntPtr window, uint message, UIntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll")]
@@ -99,11 +150,23 @@ public static class ClearWindowGeometryProbe
             throw new Win32Exception(Marshal.GetLastWin32Error(), "Cannot request the application window state.");
     }
 
+    public static bool SystemCommandEnabled(IntPtr window, uint command)
+    {
+        uint state = GetMenuState(GetSystemMenu(window, false), command, 0);
+        return state != UInt32.MaxValue && (state & 3) == 0;
+    }
+
     public static Point FindDragPoint(IntPtr window, int hitTest)
     {
+        if (hitTest != 2 && (hitTest < 10 || hitTest > 17))
+            throw new ArgumentOutOfRangeException("hitTest");
         var geometry = Read(window);
         var bounds = geometry.WindowBounds;
         int scan = (int)Math.Ceiling(32 * geometry.Dpi / 96.0);
+        bool left = hitTest == 10 || hitTest == 13 || hitTest == 16;
+        bool right = hitTest == 11 || hitTest == 14 || hitTest == 17;
+        bool top = hitTest == 2 || hitTest == 12 || hitTest == 13 || hitTest == 14;
+        bool bottom = hitTest == 15 || hitTest == 16 || hitTest == 17;
         // Scan real on-screen points: both window-region hit testing and WM_NCHITTEST must agree.
         // Do not send WM_NCLBUTTONDOWN directly; it would bypass the region's pointer hit area.
         for (int dy = 0; dy < scan; dy++)
@@ -111,9 +174,10 @@ public static class ClearWindowGeometryProbe
             {
                 var point = new Point
                 {
-                    X = hitTest == 2 ? (bounds.Left + bounds.Right) / 2 + dx : bounds.Right - 1 - dx,
-                    Y = hitTest == 2 ? bounds.Top + dy :
-                        hitTest == 11 ? (bounds.Top + bounds.Bottom) / 2 + dy : bounds.Bottom - 1 - dy
+                    X = left ? bounds.Left + dx : right ? bounds.Right - 1 - dx :
+                        (bounds.Left + bounds.Right) / 2 + dx,
+                    Y = top ? bounds.Top + dy : bottom ? bounds.Bottom - 1 - dy :
+                        (bounds.Top + bounds.Bottom) / 2 + dy
                 };
                 if (GetAncestor(WindowFromPoint(point), 2) != window)
                     continue;
@@ -126,7 +190,7 @@ public static class ClearWindowGeometryProbe
         throw new InvalidOperationException("No native pointer hit area found for hit test " + hitTest + ".");
     }
 
-    public static void Drag(Point from, int dx, int dy)
+    public static void Drag(Point from, int dx, int dy, Action<int> captureStep)
     {
         if (!SetCursorPos(from.X, from.Y))
             throw new Win32Exception(Marshal.GetLastWin32Error(), "Cannot position the test pointer.");
@@ -140,6 +204,7 @@ public static class ClearWindowGeometryProbe
                 if (!SetCursorPos(from.X + dx * step / 6, from.Y + dy * step / 6))
                     throw new Win32Exception(Marshal.GetLastWin32Error(), "Cannot drag the test pointer.");
                 Thread.Sleep(50);
+                if (captureStep != null) captureStep(step);
             }
         }
         finally { MouseButton(false); }
@@ -161,10 +226,78 @@ public static class ClearWindowGeometryProbe
         finally { MouseButton(false, right); }
     }
 
+    public static void DoubleClick(Point point)
+    {
+        Click(point, false);
+        Thread.Sleep((int)Math.Min(80u, GetDoubleClickTime() / 4));
+        Click(point, false);
+    }
+
+    public static int HitTest(IntPtr window, Point point)
+    {
+        if (GetAncestor(WindowFromPoint(point), 2) != window)
+            throw new InvalidOperationException("The caption control is obscured by another window.");
+        var packed = new IntPtr(unchecked((int)(((uint)point.Y & 0xffff) << 16 | ((uint)point.X & 0xffff))));
+        UIntPtr result;
+        if (SendMessageTimeout(window, 0x0084, UIntPtr.Zero, packed, 2, 500, out result) == IntPtr.Zero)
+            throw new InvalidOperationException("The window did not answer the caption hit test.");
+        return unchecked((int)result.ToUInt64());
+    }
+
+    public static void Activate(IntPtr window)
+    {
+        SetForegroundWindow(window);
+        Thread.Sleep(100);
+        if (GetForegroundWindow() != window)
+            throw new InvalidOperationException("The application is not foreground for the native input check.");
+    }
+
+    public static void KeyChord(IntPtr window, ushort modifier, ushort key)
+    {
+        Activate(window);
+        try
+        {
+            if (modifier != 0) Key(modifier, false);
+            Key(key, false);
+        }
+        finally
+        {
+            try { Key(key, true); }
+            finally { if (modifier != 0) Key(modifier, true); }
+        }
+    }
+
+    private static void Key(ushort key, bool up)
+    {
+        bool extended = (key >= 0x21 && key <= 0x2e) || key == 0x5b || key == 0x5c;
+        var input = new Input { Type = 1, Data = new InputData
+            { Keyboard = new KeyboardInput { Key = key, Flags = (up ? 2u : 0u) | (extended ? 1u : 0u) } } };
+        if (SendInput(1, new[] { input }, Marshal.SizeOf(typeof(Input))) != 1)
+            throw new Win32Exception(Marshal.GetLastWin32Error(), "Cannot send the test keyboard input.");
+    }
+
+    public static bool SystemMenuVisible(IntPtr window)
+    {
+        uint processId;
+        uint threadId = GetWindowThreadProcessId(window, out processId);
+        var info = new GuiThreadInfo { Size = (uint)Marshal.SizeOf(typeof(GuiThreadInfo)) };
+        if (!GetGUIThreadInfo(threadId, ref info))
+            throw new Win32Exception(Marshal.GetLastWin32Error(), "Cannot inspect the native system menu.");
+        return (info.Flags & 8) != 0 && info.MenuOwner == window;
+    }
+
+    public static Rect WorkArea(IntPtr window)
+    {
+        var info = new MonitorInfo { Size = (uint)Marshal.SizeOf(typeof(MonitorInfo)) };
+        if (!GetMonitorInfo(MonitorFromWindow(window, 2), ref info))
+            throw new Win32Exception(Marshal.GetLastWin32Error(), "Cannot locate the window monitor work area.");
+        return info.WorkArea;
+    }
+
     private static void MouseButton(bool down, bool right = false)
     {
         uint flags = right ? (down ? 0x0008u : 0x0010u) : (down ? 0x0002u : 0x0004u);
-        var input = new Input { Mouse = new MouseInput { Flags = flags } };
+        var input = new Input { Data = new InputData { Mouse = new MouseInput { Flags = flags } } };
         if (SendInput(1, new[] { input }, Marshal.SizeOf(typeof(Input))) != 1)
             throw new Win32Exception(Marshal.GetLastWin32Error(), "Cannot send the test mouse button.");
     }
@@ -175,6 +308,8 @@ public static class ClearWindowGeometryProbe
         if (!GetWindowRect(window, out result.WindowBounds))
             throw new Win32Exception(Marshal.GetLastWin32Error(), "Cannot measure the application window.");
         result.Dpi = GetDpiForWindow(window);
+        result.WindowStyle = unchecked((uint)GetWindowLongPtr(window, -16).ToInt64());
+        result.ExtendedStyle = unchecked((uint)GetWindowLongPtr(window, -20).ToInt64());
         result.Maximized = IsZoomed(window);
         result.Minimized = IsIconic(window);
         result.FrameBoundsResult = DwmGetWindowAttribute(window, 9, out result.FrameBounds, Marshal.SizeOf(typeof(Rect)));

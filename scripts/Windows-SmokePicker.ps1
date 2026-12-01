@@ -49,8 +49,17 @@ function Find-NativePickerFields {
 }
 
 function Open-NativeMediaPicker {
-    param([string] $Name)
-    Click-AppControl 'OpenButton'
+    param([string] $Name, [switch] $UseKeyboard)
+    if ($UseKeyboard) {
+        Focus-Application
+        Initialize-WindowGeometryProbe
+        [ClearWindowGeometryProbe]::KeyChord($process.MainWindowHandle, 0x11, 0x4F)
+        $result.nativeInput.Add([ordered]@{
+            action = 'key-chord'; name = 'Ctrl+O'; utc = [DateTimeOffset]::UtcNow.ToString('o')
+        })
+    } else {
+        Click-AppControl 'OpenButton'
+    }
     $pickerDialogCondition = [Windows.Automation.AndCondition]::new(
         [Windows.Automation.PropertyCondition]::new(
             [Windows.Automation.AutomationElement]::ProcessIdProperty, $process.Id),
@@ -162,6 +171,7 @@ function Invoke-FilePickerJourney {
         Focus-Application
         $expectedTitle = "$([IO.Path]::GetFileName($mediaPath)) - ClearPlayer"
         Wait-For -Description 'the selected media title' -Condition { $window.Current.Name -ceq $expectedTitle }
+        Set-TestPlaybackMuted
         Wait-PlaybackState -Action Pause -Name picker-playing
         Start-Sleep -Milliseconds 700
         $first = Save-WindowImage 'picker-playing-first'

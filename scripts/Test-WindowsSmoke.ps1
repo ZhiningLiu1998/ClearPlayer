@@ -236,6 +236,19 @@ function Wait-For {
     throw "Timed out waiting for $Description."
 }
 
+function Set-TestPlaybackMuted {
+    Wait-For -Description 'the mute control' -Condition {
+        $mute = Find-VisibleAppControl 'MuteButton'
+        $null -ne $mute -and $mute.Current.IsEnabled
+    }
+    if ((Find-VisibleAppControl 'MuteButton').Current.Name -eq 'Mute') {
+        Click-AppControl 'MuteButton'
+    }
+    Wait-For -Description 'muted test playback' -Condition {
+        (Find-VisibleAppControl 'MuteButton').Current.Name -eq 'Unmute'
+    }
+}
+
 function Save-WindowImage {
     param([string] $Name, [IntPtr] $Handle = $process.MainWindowHandle)
     $rect = [ClearPlayerSmokeWindow+Rect]::new()
@@ -282,7 +295,7 @@ function Compare-VideoSamples {
 }
 
 function Close-ApplicationCleanly {
-    if (-not $process.CloseMainWindow()) { throw 'The application did not accept a normal close request.' }
+    $result.closeInput = Close-NativeAppWindow $process
     if (-not $process.WaitForExit(10000)) { throw 'The application did not exit cleanly within 10 seconds.' }
     $result.exitCode = $process.ExitCode
     if ($process.ExitCode -ne 0) { throw "The application exited with code $($process.ExitCode)." }
@@ -400,6 +413,7 @@ try {
         $null -ne $script:playButton
     }
     Wait-PlaybackState -Action Pause -Name initial-playing
+    Set-TestPlaybackMuted
     $result.checks.Add('Portable executable started and opened the command-line media path.')
     Start-Sleep -Milliseconds 700
     $first = Save-WindowImage 'playing-first'

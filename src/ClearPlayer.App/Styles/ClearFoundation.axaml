@@ -101,6 +101,9 @@
       <SolidColorBrush x:Key="AccentFillHoverBrush" Color="#2A64CC" />
       <SolidColorBrush x:Key="AccentFillPressedBrush" Color="#2559B6" />
       <SolidColorBrush x:Key="OnAccentBrush" Color="#FFFFFF" />
+      <!-- App-drawn title bar: close button as Windows draws it. -->
+      <SolidColorBrush x:Key="CaptionCloseHoverBrush" Color="#C42B1C" />
+      <SolidColorBrush x:Key="CaptionClosePressedBrush" Color="#A62519" />
 
       <!-- Type: Windows UI fonts with CJK fallbacks; 12 captions, 13 body and controls, 15 titles. -->
       <FontFamily x:Key="ContentControlThemeFontFamily">Segoe UI, Microsoft YaHei UI, Yu Gothic UI, Malgun Gothic, Microsoft JhengHei UI, $Default</FontFamily>
@@ -128,6 +131,82 @@
       <StreamGeometry x:Key="IconClose">M5.75,5.75 L14.25,14.25 M14.25,5.75 L5.75,14.25</StreamGeometry>
       <StreamGeometry x:Key="IconFrostedGlass">M5.75,3.75 H14.25 A2,2 0 0 1 16.25,5.75 V14.25 A2,2 0 0 1 14.25,16.25 H5.75 A2,2 0 0 1 3.75,14.25 V5.75 A2,2 0 0 1 5.75,3.75 Z M6.75,10.25 L10.25,6.75 M6.75,13.25 L13.25,6.75</StreamGeometry>
 
+      <!-- Caption glyphs, 10-unit box: 1.5 px strokes on n.75 lines; maximize and restore swap. -->
+      <StreamGeometry x:Key="CaptionMinimizeGlyph">M0,5.25 H10</StreamGeometry>
+      <StreamGeometry x:Key="CaptionMaximizeGlyph">M0.75,0.75 H9.25 V9.25 H0.75 Z</StreamGeometry>
+      <StreamGeometry x:Key="CaptionRestoreGlyph">M2.75,0.75 H9.25 V7.25 M0.75,2.75 H7.25 V9.25 H0.75 Z</StreamGeometry>
+      <StreamGeometry x:Key="CaptionCloseGlyph">M0.75,0.75 L9.25,9.25 M9.25,0.75 L0.75,9.25</StreamGeometry>
+
+      <ControlTheme x:Key="ClearCaptionButton" TargetType="Button">
+        <Setter Property="Width" Value="46" />
+        <Setter Property="Height" Value="31" />
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+        <Setter Property="Template">
+          <ControlTemplate>
+            <ContentPresenter Name="PART_ContentPresenter" Background="{TemplateBinding Background}"
+                              Content="{TemplateBinding Content}"
+                              HorizontalContentAlignment="Center" VerticalContentAlignment="Center" />
+          </ControlTemplate>
+        </Setter>
+        <Style Selector="^:pointerover">
+          <Setter Property="Background" Value="{DynamicResource FillHoverBrush}" />
+        </Style>
+        <Style Selector="^:pressed">
+          <Setter Property="Background" Value="{DynamicResource FillPressedBrush}" />
+        </Style>
+        <Style Selector="^.close:pointerover">
+          <Setter Property="Background" Value="{DynamicResource CaptionCloseHoverBrush}" />
+          <Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}" />
+        </Style>
+        <Style Selector="^.close:pressed">
+          <Setter Property="Background" Value="{DynamicResource CaptionClosePressedBrush}" />
+          <Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}" />
+        </Style>
+      </ControlTheme>
+
+      <!-- Native hit-test codes on the buttons let Windows show snap layouts and keep system behavior. -->
+      <ControlTheme x:Key="ClearCaptionButtons" TargetType="CaptionButtons">
+        <Setter Property="Template">
+          <ControlTemplate>
+            <StackPanel Orientation="Horizontal">
+              <Button Name="PART_MinimizeButton" Theme="{StaticResource ClearCaptionButton}"
+                      AutomationProperties.AutomationId="WindowMinimizeButton" AutomationProperties.Name="Minimize"
+                      Win32Properties.NonClientHitTestResult="MinButton">
+                <Path Data="{StaticResource CaptionMinimizeGlyph}" />
+              </Button>
+              <Button Name="PART_RestoreButton" Theme="{StaticResource ClearCaptionButton}"
+                      AutomationProperties.AutomationId="WindowMaximizeButton" AutomationProperties.Name="Maximize"
+                      Win32Properties.NonClientHitTestResult="MaxButton">
+                <Path Name="PART_MaximizeGlyph" Data="{StaticResource CaptionMaximizeGlyph}" />
+              </Button>
+              <Button Name="PART_CloseButton" Classes="close" Theme="{StaticResource ClearCaptionButton}"
+                      AutomationProperties.AutomationId="WindowCloseButton" AutomationProperties.Name="Close"
+                      Win32Properties.NonClientHitTestResult="Close">
+                <Path Data="{StaticResource CaptionCloseGlyph}" />
+              </Button>
+            </StackPanel>
+          </ControlTemplate>
+        </Setter>
+        <Style Selector="^ /template/ Path">
+          <Setter Property="Width" Value="10" />
+          <Setter Property="Height" Value="10" />
+          <Setter Property="StrokeThickness" Value="1.5" />
+          <Setter Property="Stroke" Value="{Binding $parent[Button].Foreground}" />
+        </Style>
+        <Style Selector="^:maximized /template/ Path#PART_MaximizeGlyph">
+          <Setter Property="Data" Value="{StaticResource CaptionRestoreGlyph}" />
+        </Style>
+        <Style Selector="^:maximized /template/ Button#PART_RestoreButton">
+          <Setter Property="AutomationProperties.Name" Value="Restore" />
+        </Style>
+        <!-- Windows that cannot minimize or resize (F1, startup error) show only Close. -->
+        <Style Selector="^ /template/ Button:disabled">
+          <Setter Property="IsVisible" Value="False" />
+        </Style>
+      </ControlTheme>
+
       <!-- Keyboard focus: a 2 px accent ring just outside the control, radius + 2. -->
       <FocusAdornerTemplate x:Key="FocusRing">
         <Border Margin="-2" BorderThickness="2" CornerRadius="8" BorderBrush="{DynamicResource AccentBrush}"
@@ -147,6 +226,57 @@
     <Setter Property="FontFamily" Value="{StaticResource ContentControlThemeFontFamily}" />
     <Setter Property="FontSize" Value="{StaticResource BodyFontSize}" />
     <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+  </Style>
+
+  <!-- App-drawn frame (WindowCorners AppFrame): radius 8 with a hairline and a title bar placed like the native
+       one. Maximized and full-screen windows are flush; full screen has no title bar. -->
+  <Style Selector=":is(Window).appFrame">
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Panel Margin="{TemplateBinding OffScreenMargin}">
+          <Border Name="PART_Frame" Background="{TemplateBinding Background}" BorderThickness="1"
+                  BorderBrush="{DynamicResource ElevatedBorderBrush}" CornerRadius="8" ClipToBounds="True">
+            <VisualLayerManager>
+              <DockPanel>
+                <Grid Name="PART_TitleBar" DockPanel.Dock="Top" Height="31" Background="Transparent"
+                      ColumnDefinitions="*,Auto">
+                  <!-- Without an icon the title moves to the icon's place. -->
+                  <DockPanel Margin="12,0,0,0">
+                    <Image Name="PART_Icon" DockPanel.Dock="Left" Width="16" Height="16" Margin="0,0,10,0"
+                           VerticalAlignment="Center" IsVisible="False" IsHitTestVisible="False" />
+                    <TextBlock Name="PART_Title" Text="{TemplateBinding Title}"
+                               AutomationProperties.AutomationId="WindowTitleText" VerticalAlignment="Center"
+                               FontSize="{StaticResource CaptionFontSize}" TextTrimming="CharacterEllipsis"
+                               IsHitTestVisible="False" />
+                  </DockPanel>
+                  <CaptionButtons Name="PART_CaptionButtons" Grid.Column="1" Theme="{StaticResource ClearCaptionButtons}"
+                                  VerticalAlignment="Top" />
+                </Grid>
+                <ContentPresenter Name="PART_ContentPresenter"
+                                  ContentTemplate="{TemplateBinding ContentTemplate}"
+                                  Content="{TemplateBinding Content}"
+                                  Margin="{TemplateBinding Padding}"
+                                  HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                  VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
+              </DockPanel>
+            </VisualLayerManager>
+          </Border>
+        </Panel>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector=":is(Window).appFrame[WindowState=Maximized] /template/ Border#PART_Frame, :is(Window).appFrame[WindowState=FullScreen] /template/ Border#PART_Frame">
+    <Setter Property="CornerRadius" Value="0" />
+    <Setter Property="BorderThickness" Value="0" />
+  </Style>
+  <Style Selector=":is(Window).appFrame[WindowState=FullScreen] /template/ Grid#PART_TitleBar">
+    <Setter Property="IsVisible" Value="False" />
+  </Style>
+  <Style Selector=":is(Window).appFrame[IsActive=False] /template/ TextBlock#PART_Title">
+    <Setter Property="Foreground" Value="{DynamicResource TextTertiaryBrush}" />
+  </Style>
+  <Style Selector=":is(Window).appFrame[IsActive=False] /template/ CaptionButtons /template/ Button:not(:pointerover)">
+    <Setter Property="Foreground" Value="{DynamicResource TextTertiaryBrush}" />
   </Style>
 
   <!-- One focus ring; it appears for keyboard focus only. -->
@@ -285,15 +415,15 @@
     <Setter Property="CornerRadius" Value="{StaticResource ControlCornerRadius}" />
   </Style>
 
-  <!-- Scroll bars: pill thumb and track, thin or expanded. -->
+  <!-- Scroll bars: pill thumb and track at the expanded 16 px width; the thin scaled-down bar stays round. -->
   <Style Selector="ScrollBar /template/ Thumb">
-    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="CornerRadius" Value="8" />
   </Style>
   <Style Selector="ScrollBar /template/ Thumb /template/ Border">
-    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="CornerRadius" Value="8" />
   </Style>
   <Style Selector="ScrollBar /template/ Rectangle#TrackRect">
-    <Setter Property="RadiusX" Value="6" />
-    <Setter Property="RadiusY" Value="6" />
+    <Setter Property="RadiusX" Value="8" />
+    <Setter Property="RadiusY" Value="8" />
   </Style>
 </Styles>

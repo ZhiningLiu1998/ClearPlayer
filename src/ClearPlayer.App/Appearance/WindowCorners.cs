@@ -1,7 +1,10 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
-using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Platform;
+using Avalonia.Controls.Chrome;
+using Avalonia.Media.Imaging;
+using Avalonia.Threading;
 
 // Shared by ClearPlayer and ClearArchive; both repositories keep an identical copy (see docs/DESIGN.md).
 namespace Clear.Appearance;
@@ -9,209 +12,158 @@ namespace Clear.Appearance;
 /// <summary>How a window's outline is rounded.</summary>
 public enum WindowCornerMode
 {
-    /// <summary>Nothing applied: not Windows, or the window is maximized, full screen or minimized.</summary>
+    /// <summary>Not Windows: macOS rounds titled windows itself.</summary>
     None,
 
-    /// <summary>Windows 11 with a hardware graphics adapter rounds the window itself, with its shadow.</summary>
+    /// <summary>Windows 11 with a hardware graphics adapter rounds the native frame itself, with its shadow.</summary>
     SystemRounding,
 
-    /// <summary>A rounded window region on the visible frame, where Windows does not round (Windows 10, VMs).</summary>
-    Region
+    /// <summary>
+    /// Windows 10 or software rendering: the app draws the title bar and a rounded frame in the client area. The
+    /// window keeps its native styles, so snapping, Win+Arrow, Alt+Space and system resizing stay native.
+    /// </summary>
+    AppFrame
 }
 
-/// <summary>
-/// Rounds the outline of every app window on Windows while keeping the native frame, caption, snapping and resizing.
-/// macOS rounds titled windows itself.
-/// </summary>
+/// <summary>Rounds the outline of every app window on Windows.</summary>
 public static class WindowCorners
 {
-    /// <summary>The window corner radius in device-independent pixels, as Windows 11 uses.</summary>
-    public const double Radius = 8;
+    /// <summary>Height of the app-drawn title bar in device-independent pixels, as the native one at 100 %.</summary>
+    public const double TitleBarHeight = 32;
+
+    /// <summary>The class an app-framed window carries; the shared styles give it the rounded frame and title bar.</summary>
+    public const string AppFrameClass = "appFrame";
 
     private static readonly ConditionalWeakTable<Window, Outline> s_outlines = new();
     private static bool s_registered;
 
-    /// <summary>Call once at startup; every window opened afterwards gets the rounded outline.</summary>
+    /// <summary>Applies <see cref="WindowCornerMode.AppFrame"/> without Windows, so tests can measure the title bar.</summary>
+    public static bool ForceAppFrame { get; set; }
+
+    /// <summary>
+    /// Call once at startup. A window that did not call <see cref="Attach"/> in its constructor is covered when it
+    /// opens, with the system path only: switching it to an app frame after it is shown would move its content.
+    /// </summary>
     public static void Register()
     {
-        if (s_registered || !OperatingSystem.IsWindows())
+        if (s_registered)
             return;
         s_registered = true;
-        Window.WindowOpenedEvent.AddClassHandler<Window>((window, _) => Attach(window));
+        Window.WindowOpenedEvent.AddClassHandler<Window>((window, _) => Attach(window, opened: true));
     }
 
-    /// <summary>What is applied to <paramref name="window"/> now.</summary>
+    /// <summary>Call from the window constructor, after InitializeComponent and before the window is shown.</summary>
+    public static void Attach(Window window) => Attach(window, opened: false);
+
+    /// <summary>What is applied to <paramref name="window"/>.</summary>
     public static WindowCornerMode ModeOf(Window window) =>
         s_outlines.TryGetValue(window, out var outline) ? outline.Mode : WindowCornerMode.None;
 
-    public static WindowCornerMode ChooseMode(bool windows, bool windows11, GraphicsCapability monitorGraphics,
-        WindowState state)
-    {
-        if (!windows || state is WindowState.Maximized or WindowState.FullScreen or WindowState.Minimized)
-            return WindowCornerMode.None;
-        return windows11 && monitorGraphics == GraphicsCapability.Hardware
-            ? WindowCornerMode.SystemRounding
-            : WindowCornerMode.Region;
-    }
+    public static WindowCornerMode ChooseMode(bool windows, bool windows11, GraphicsCapability monitorGraphics) =>
+        !windows ? WindowCornerMode.None
+        : windows11 && monitorGraphics == GraphicsCapability.Hardware ? WindowCornerMode.SystemRounding
+        : WindowCornerMode.AppFrame;
 
-    /// <summary>
-    /// The visible frame in window coordinates. <paramref name="extendedFrameBounds"/> excludes the invisible resize
-    /// borders that <paramref name="windowRect"/> includes; both are in screen pixels.
-    /// </summary>
-    public static PixelRect VisibleFrameInWindow(PixelRect windowRect, PixelRect extendedFrameBounds)
+    private static void Attach(Window window, bool opened)
     {
-        var whole = new PixelRect(0, 0, windowRect.Width, windowRect.Height);
-        if (extendedFrameBounds.Width <= 0 || extendedFrameBounds.Height <= 0)
-            return whole;
-        var frame = new PixelRect(extendedFrameBounds.X - windowRect.X, extendedFrameBounds.Y - windowRect.Y,
-            extendedFrameBounds.Width, extendedFrameBounds.Height).Intersect(whole);
-        return frame.Width > 0 && frame.Height > 0 ? frame : whole;
-    }
-
-    public static int RadiusInPixels(double scaling) => (int)Math.Round(Radius * scaling);
-
-    private static void Attach(Window window)
-    {
+        ArgumentNullException.ThrowIfNull(window);
         if (s_outlines.TryGetValue(window, out _))
             return;
+        WindowCornerMode mode;
+        if (ForceAppFrame)
+            mode = WindowCornerMode.AppFrame;
+        else if (OperatingSystem.IsWindows())
+            mode = ChooseMode(true, OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000),
+                SystemBackdropPolicy.ReadWindowsGraphics(window));
+        else
+            mode = WindowCornerMode.None;
+        if (mode == WindowCornerMode.AppFrame && opened)
+            mode = WindowCornerMode.None;
+
         var outline = new Outline(window);
         s_outlines.Add(window, outline);
-        window.Resized += (_, _) => outline.Update();
-        window.ScalingChanged += (_, _) => outline.Update();
-        window.PositionChanged += (_, _) => outline.Update();
-        window.PropertyChanged += (_, e) =>
-        {
-            if (e.Property == Window.WindowStateProperty)
-                outline.Update();
-        };
-        outline.Update();
+        if (mode == WindowCornerMode.SystemRounding)
+            outline.RequestSystemRounding();
+        else if (mode == WindowCornerMode.AppFrame)
+            outline.UseAppFrame();
     }
 
     private sealed class Outline(Window window)
     {
-        private bool _updating;
-        private (int Width, int Height, PixelRect Frame, int Radius)? _applied;
-
         public WindowCornerMode Mode { get; private set; }
 
-        public void Update()
+        public void RequestSystemRounding()
         {
-            if (!OperatingSystem.IsWindows() || _updating
-                || window.TryGetPlatformHandle() is not { HandleDescriptor: "HWND", Handle: var hwnd } || hwnd == IntPtr.Zero)
+            if (window.TryGetPlatformHandle() is not { HandleDescriptor: "HWND", Handle: var hwnd } || hwnd == IntPtr.Zero)
                 return;
-            // SetWindowRgn sends WM_WINDOWPOSCHANGING/CHANGED, which can come back here.
-            _updating = true;
+            var round = RoundCorners;
+            if (DwmSetWindowAttribute(hwnd, CornerPreferenceAttribute, ref round, sizeof(int)) == 0)
+                Mode = WindowCornerMode.SystemRounding;
+        }
+
+        public void UseAppFrame()
+        {
+            // The client area takes the whole window; Windows keeps the caption, thick-frame, system-menu and
+            // minimize/maximize styles and answers hit tests with native codes (caption, buttons, edges).
+            window.ExtendClientAreaToDecorationsHint = true;
+            window.ExtendClientAreaChromeHints = ExtendClientAreaChromeHints.NoChrome;
+            window.ExtendClientAreaTitleBarHeightHint = TitleBarHeight;
+            window.Classes.Add(AppFrameClass);
+            window.TemplateApplied += (_, e) =>
+            {
+                e.NameScope.Find<CaptionButtons>("PART_CaptionButtons")?.Attach(window);
+                if (e.NameScope.Find<Image>("PART_Icon") is { } icon)
+                {
+                    icon.Source = window.Icon is { } windowIcon ? ToBitmap(windowIcon) : null;
+                    icon.IsVisible = icon.Source is not null;
+                }
+            };
+            // Avalonia greys the system menu's Close for windows without system chrome, which also blocks Alt+F4.
+            window.Opened += (_, _) => KeepCloseCommand();
+            window.PropertyChanged += (_, e) =>
+            {
+                if (e.Property == Window.WindowStateProperty)
+                    KeepCloseCommand();
+            };
+            Mode = WindowCornerMode.AppFrame;
+        }
+
+        // The title bar shows the window icon when the platform can hand it over as an image; otherwise none.
+        private static Bitmap? ToBitmap(WindowIcon windowIcon)
+        {
             try
             {
-                var mode = ChooseMode(true, OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000),
-                    SystemBackdropPolicy.ReadWindowsGraphics(window), window.WindowState);
-                // Mode and the geometry cache change only after the native call succeeded.
-                if (mode != WindowCornerMode.Region && _applied is not null)
-                {
-                    if (SetWindowRgn(hwnd, IntPtr.Zero, true) == 0)
-                        return;
-                    _applied = null;
-                    Mode = WindowCornerMode.None;
-                }
-                switch (mode)
-                {
-                    case WindowCornerMode.SystemRounding when Mode != WindowCornerMode.SystemRounding:
-                        var round = RoundCorners;
-                        if (DwmSetWindowAttribute(hwnd, CornerPreferenceAttribute, ref round, sizeof(int)) == 0)
-                            Mode = WindowCornerMode.SystemRounding;
-                        break;
-                    case WindowCornerMode.Region:
-                        if (ApplyRegion(hwnd))
-                            Mode = WindowCornerMode.Region;
-                        break;
-                    case WindowCornerMode.None:
-                        Mode = WindowCornerMode.None;
-                        break;
-                }
+                using var stream = new MemoryStream();
+                windowIcon.Save(stream);
+                stream.Position = 0;
+                return new Bitmap(stream);
             }
-            finally
+            catch (Exception error) when (error is ArgumentException or NotSupportedException or IOException)
             {
-                _updating = false;
+                return null;
             }
         }
 
-        /// <summary>True when the rounded region for the current geometry is in place.</summary>
-        private bool ApplyRegion(IntPtr hwnd)
+        private void KeepCloseCommand() => Dispatcher.UIThread.Post(() =>
         {
-            if (!GetWindowRect(hwnd, out var bounds))
-                return false;
-            var windowRect = new PixelRect(bounds.Left, bounds.Top, bounds.Right - bounds.Left, bounds.Bottom - bounds.Top);
-            var frameRect = DwmGetWindowAttribute(hwnd, ExtendedFrameBoundsAttribute, out var extended, Marshal.SizeOf<Rect>()) == 0
-                ? new PixelRect(extended.Left, extended.Top, extended.Right - extended.Left, extended.Bottom - extended.Top)
-                : default;
-            var frame = VisibleFrameInWindow(windowRect, frameRect);
-            var radius = RadiusInPixels(window.RenderScaling);
-            var geometry = (windowRect.Width, windowRect.Height, frame, radius);
-            if (_applied == geometry)
-                return true;
-
-            // The rounded visible frame plus the invisible resize band around it, so edges and corners still resize.
-            var region = CreateRoundRectRgn(frame.X, frame.Y, frame.Right + 1, frame.Bottom + 1, radius * 2, radius * 2);
-            var band = CreateRectRgn(0, 0, windowRect.Width, windowRect.Height);
-            var inside = CreateRectRgn(frame.X, frame.Y, frame.Right, frame.Bottom);
-            var combined = region != IntPtr.Zero && band != IntPtr.Zero && inside != IntPtr.Zero
-                && CombineRgn(band, band, inside, CombineDifference) != RegionError
-                && CombineRgn(region, region, band, CombineOr) != RegionError;
-            if (band != IntPtr.Zero)
-                DeleteObject(band);
-            if (inside != IntPtr.Zero)
-                DeleteObject(inside);
-            // After a successful call the system owns the region; otherwise the window keeps its current one.
-            if (combined && SetWindowRgn(hwnd, region, true) != 0)
-            {
-                _applied = geometry;
-                return true;
-            }
-            if (region != IntPtr.Zero)
-                DeleteObject(region);
-            return false;
-        }
+            if (OperatingSystem.IsWindows()
+                && window.TryGetPlatformHandle() is { HandleDescriptor: "HWND", Handle: var hwnd } && hwnd != IntPtr.Zero)
+                EnableMenuItem(GetSystemMenu(hwnd, false), CloseCommand, MenuByCommand | MenuEnabled);
+        });
     }
 
-    private const int CornerPreferenceAttribute = 33;   // DWMWA_WINDOW_CORNER_PREFERENCE
-    private const int RoundCorners = 2;                 // DWMWCP_ROUND
-    private const int ExtendedFrameBoundsAttribute = 9; // DWMWA_EXTENDED_FRAME_BOUNDS
-    private const int CombineOr = 2;                    // RGN_OR
-    private const int CombineDifference = 4;            // RGN_DIFF
-    private const int RegionError = 0;                  // ERROR from CombineRgn
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct Rect
-    {
-        public int Left;
-        public int Top;
-        public int Right;
-        public int Bottom;
-    }
-
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool GetWindowRect(IntPtr hwnd, out Rect rect);
-
-    [DllImport("user32.dll")]
-    private static extern int SetWindowRgn(IntPtr hwnd, IntPtr region, [MarshalAs(UnmanagedType.Bool)] bool redraw);
-
-    [DllImport("dwmapi.dll")]
-    private static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out Rect value, int size);
+    private const int CornerPreferenceAttribute = 33; // DWMWA_WINDOW_CORNER_PREFERENCE
+    private const int RoundCorners = 2;               // DWMWCP_ROUND
+    private const uint CloseCommand = 0xF060;         // SC_CLOSE
+    private const uint MenuByCommand = 0x0000;        // MF_BYCOMMAND
+    private const uint MenuEnabled = 0x0000;          // MF_ENABLED
 
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
 
-    [DllImport("gdi32.dll")]
-    private static extern IntPtr CreateRoundRectRgn(int left, int top, int right, int bottom, int width, int height);
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetSystemMenu(IntPtr hwnd, [MarshalAs(UnmanagedType.Bool)] bool revert);
 
-    [DllImport("gdi32.dll")]
-    private static extern IntPtr CreateRectRgn(int left, int top, int right, int bottom);
-
-    [DllImport("gdi32.dll")]
-    private static extern int CombineRgn(IntPtr destination, IntPtr first, IntPtr second, int mode);
-
-    [DllImport("gdi32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool DeleteObject(IntPtr handle);
+    [DllImport("user32.dll")]
+    private static extern int EnableMenuItem(IntPtr menu, uint item, uint flags);
 }

@@ -13,6 +13,24 @@ function Save-WindowGeometry {
         Set-Content -LiteralPath $Path -Encoding utf8
 }
 
+function Save-NativeResizeFrame {
+    param([IntPtr] $WindowHandle, [string] $Directory, [int] $Step)
+    New-Item -ItemType Directory -Force -Path $Directory | Out-Null
+    $geometry = [ClearWindowGeometryProbe]::Read($WindowHandle)
+    $bounds = $geometry.WindowBounds
+    $bitmap = New-Object Drawing.Bitmap ($bounds.Right - $bounds.Left), ($bounds.Bottom - $bounds.Top)
+    $graphics = [Drawing.Graphics]::FromImage($bitmap)
+    try {
+        $graphics.CopyFromScreen($bounds.Left, $bounds.Top, 0, 0, $bitmap.Size)
+        $bitmap.Save((Join-Path $Directory "$Step.png"), [Drawing.Imaging.ImageFormat]::Png)
+    } finally {
+        $graphics.Dispose()
+        $bitmap.Dispose()
+    }
+    @{ capturedUtc = [DateTimeOffset]::UtcNow.ToString('o'); geometry = $geometry } |
+        ConvertTo-Json -Depth 7 | Set-Content (Join-Path $Directory "$Step.json") -Encoding utf8
+}
+
 function Wait-WindowVisualState {
     param([IntPtr] $WindowHandle, [ValidateSet('Normal', 'Maximized', 'Minimized')][string] $Expected)
     $timer = [Diagnostics.Stopwatch]::StartNew()
@@ -99,13 +117,26 @@ function Test-NativeWindowDragging {
     $dragReport = [ordered]@{ status = 'running'; input = 'Native pointer hit testing and SendInput'; cases = @() }
     try {
         foreach ($dragCase in @(
-            @{ name = 'right-edge'; hit = 11; dx = 48; dy = 0 },
-            @{ name = 'bottom-right'; hit = 17; dx = 48; dy = 36 },
+            @{ name = 'left-edge'; hit = 10; dx = 24; dy = 0 },
+            @{ name = 'right-edge'; hit = 11; dx = 32; dy = 0 },
+            @{ name = 'top-edge'; hit = 12; dx = 0; dy = 16 },
+            @{ name = 'bottom-edge'; hit = 15; dx = 0; dy = 24 },
+            @{ name = 'top-left'; hit = 13; dx = 16; dy = 16 },
+            @{ name = 'top-right'; hit = 14; dx = 24; dy = 16 },
+            @{ name = 'bottom-left'; hit = 16; dx = 16; dy = 24 },
+            @{ name = 'bottom-right'; hit = 17; dx = 32; dy = 24 },
             @{ name = 'caption'; hit = 2; dx = 24; dy = 24 }
         )) {
             $dragStart = [ClearWindowGeometryProbe]::FindDragPoint($dragWindowHandle, $dragCase.hit)
             $dragBefore = [ClearWindowGeometryProbe]::Read($dragWindowHandle)
-            [ClearWindowGeometryProbe]::Drag($dragStart, $dragCase.dx, $dragCase.dy)
+            $captureStep = if ($dragCase.hit -in @(11, 17)) {
+                [Action[int]]{
+                    param($step)
+                    Save-NativeResizeFrame -WindowHandle $dragWindowHandle `
+                        -Directory (Join-Path $EvidenceDirectory "resize-frames/$($dragCase.name)") -Step $step
+                }
+            } else { $null }
+            [ClearWindowGeometryProbe]::Drag($dragStart, $dragCase.dx, $dragCase.dy, $captureStep)
             Start-Sleep -Milliseconds 250
             $dragAfter = [ClearWindowGeometryProbe]::Read($dragWindowHandle)
             $caseResult = [ordered]@{
@@ -114,18 +145,20 @@ function Test-NativeWindowDragging {
             }
             $dragReport.cases += $caseResult
             & $CaptureWindow "window-drag-$($dragCase.name)" | Out-Null
-            foreach ($axis in @('Right', 'Bottom')) {
-                $expectedDelta = if ($axis -eq 'Right') { $dragCase.dx } else { $dragCase.dy }
+            foreach ($axis in @('Left', 'Top', 'Right', 'Bottom')) {
+                $affected = switch ($axis) {
+                    'Left' { $dragCase.hit -in @(2, 10, 13, 16) }
+                    'Right' { $dragCase.hit -in @(2, 11, 14, 17) }
+                    'Top' { $dragCase.hit -in @(2, 12, 13, 14) }
+                    'Bottom' { $dragCase.hit -in @(2, 15, 16, 17) }
+                }
+                $expectedDelta = if (-not $affected) { 0 } elseif ($axis -in @('Left', 'Right')) {
+                    $dragCase.dx
+                } else { $dragCase.dy }
                 $actualDelta = $dragAfter.WindowBounds.$axis - $dragBefore.WindowBounds.$axis
                 if ([Math]::Abs($actualDelta - $expectedDelta) -gt 3) {
                     throw "Native $($dragCase.name) drag changed $axis by $actualDelta pixels; expected $expectedDelta."
                 }
-            }
-            if ($dragCase.hit -eq 2 -and (
-                [Math]::Abs($dragAfter.WindowBounds.Left - $dragBefore.WindowBounds.Left - $dragCase.dx) -gt 3 -or
-                [Math]::Abs($dragAfter.WindowBounds.Top - $dragBefore.WindowBounds.Top - $dragCase.dy) -gt 3
-            )) {
-                throw 'Dragging the native caption did not move the whole window.'
             }
             [ClearWindowGeometryProbe]::RestoreBounds($dragWindowHandle, $original.WindowBounds)
             Start-Sleep -Milliseconds 150
@@ -142,4 +175,226 @@ function Test-NativeWindowDragging {
         }
     }
     return $dragReport
+}
+
+function Test-NativeWindowKeyboard {
+    param(
+        [Diagnostics.Process] $ApplicationProcess,
+        [string] $EvidenceDirectory,
+        [scriptblock] $CaptureWindow
+    )
+    Initialize-WindowGeometryProbe
+    $ApplicationProcess.Refresh()
+    $handle = $ApplicationProcess.MainWindowHandle
+    $before = [ClearWindowGeometryProbe]::Read($handle)
+    $record = [ordered]@{
+        status = 'running'
+        input = 'Native SendInput keyboard shortcuts'
+        winUpMaximized = $false
+        winDownRestored = $false
+        winLeftSnapped = $false
+        altSpaceSystemMenu = $false
+        snapped = $null
+        workArea = $null
+    }
+    try {
+        [ClearWindowGeometryProbe]::KeyChord($handle, 0x5B, 0x26) # Win+Up
+        Wait-WindowVisualState $handle 'Maximized'
+        $record.winUpMaximized = $true
+        & $CaptureWindow 'window-keyboard-maximized' | Out-Null
+        [ClearWindowGeometryProbe]::KeyChord($handle, 0x5B, 0x28) # Win+Down
+        Wait-WindowVisualState $handle 'Normal'
+        $record.winDownRestored = $true
+
+        [ClearWindowGeometryProbe]::KeyChord($handle, 0x5B, 0x25) # Win+Left
+        Start-Sleep -Milliseconds 500
+        [ClearWindowGeometryProbe]::KeyChord($handle, 0, 0x1B) # Dismiss Snap Assist.
+        $record.snapped = [ClearWindowGeometryProbe]::Read($handle)
+        $workArea = [ClearWindowGeometryProbe]::WorkArea($handle)
+        $record.workArea = $workArea
+        $tolerance = 16 * $record.snapped.Dpi / 96.0
+        if ([Math]::Abs($record.snapped.FrameBounds.Left - $workArea.Left) -gt $tolerance -or
+            [Math]::Abs($record.snapped.FrameBounds.Right - ($workArea.Left + $workArea.Right) / 2) -gt $tolerance) {
+            throw 'Win+Left did not snap the application to the left half of its monitor.'
+        }
+        $record.winLeftSnapped = $true
+        & $CaptureWindow 'window-keyboard-snapped' | Out-Null
+        [ClearWindowGeometryProbe]::RestoreBounds($handle, $before.WindowBounds)
+        Start-Sleep -Milliseconds 200
+
+        [ClearWindowGeometryProbe]::KeyChord($handle, 0x12, 0x20) # Alt+Space
+        $timer = [Diagnostics.Stopwatch]::StartNew()
+        while (-not [ClearWindowGeometryProbe]::SystemMenuVisible($handle)) {
+            if ($timer.Elapsed.TotalSeconds -gt 3) { throw 'Alt+Space did not open the native system menu.' }
+            Start-Sleep -Milliseconds 100
+        }
+        $record.altSpaceSystemMenu = $true
+        $record['systemMenuCommands'] = @(
+            foreach ($command in @(
+                @{ name = 'Move'; value = 0xF010 },
+                @{ name = 'Size'; value = 0xF000 },
+                @{ name = 'Minimize'; value = 0xF020 },
+                @{ name = 'Maximize'; value = 0xF030 },
+                @{ name = 'Close'; value = 0xF060 }
+            )) {
+                $enabled = [ClearWindowGeometryProbe]::SystemCommandEnabled($handle, $command.value)
+                [pscustomobject]@{ name = $command.name; enabled = $enabled }
+                if (-not $enabled) { throw "The native system menu disables $($command.name) in a normal window." }
+            }
+        )
+        & $CaptureWindow 'window-system-menu' | Out-Null
+        [ClearWindowGeometryProbe]::KeyChord($handle, 0, 0x1B)
+        $record.status = 'passed'
+    } catch {
+        $record['error'] = $_.Exception.Message
+        throw
+    } finally {
+        $record | ConvertTo-Json -Depth 7 |
+            Set-Content (Join-Path $EvidenceDirectory 'window-native-keyboard.json') -Encoding utf8
+        if (-not $ApplicationProcess.HasExited) {
+            [ClearWindowGeometryProbe]::KeyChord($handle, 0, 0x1B)
+            [ClearWindowGeometryProbe]::RequestState($handle, 0xF120)
+            Wait-WindowVisualState $handle 'Normal'
+            [ClearWindowGeometryProbe]::RestoreBounds($handle, $before.WindowBounds)
+        }
+    }
+    return $record
+}
+
+function Get-AppCaptionControl {
+    param($AutomationRoot, [string] $Id)
+    $condition = [Windows.Automation.PropertyCondition]::new(
+        [Windows.Automation.AutomationElement]::AutomationIdProperty, $Id)
+    $control = $AutomationRoot.FindFirst([Windows.Automation.TreeScope]::Descendants, $condition)
+    if ($null -eq $control -or $control.Current.IsOffscreen -or -not $control.Current.IsEnabled) {
+        throw "The usable caption control $Id was not found."
+    }
+    return $control
+}
+
+function Click-AppCaptionControl {
+    param([IntPtr] $WindowHandle, $AutomationRoot, [string] $Id, [int] $ExpectedHitTest)
+    $control = Get-AppCaptionControl $AutomationRoot $Id
+    $position = $control.GetClickablePoint()
+    $point = [ClearWindowGeometryProbe+Point]::new()
+    $point.X = [int]$position.X
+    $point.Y = [int]$position.Y
+    $actualHitTest = [ClearWindowGeometryProbe]::HitTest($WindowHandle, $point)
+    if ($actualHitTest -ne $ExpectedHitTest) {
+        throw "$Id returns native hit test $actualHitTest; expected $ExpectedHitTest."
+    }
+    [ClearWindowGeometryProbe]::Click($point, $false)
+}
+
+function Close-NativeAppWindow {
+    param([Diagnostics.Process] $ApplicationProcess)
+    Initialize-WindowGeometryProbe
+    $ApplicationProcess.Refresh()
+    $handle = $ApplicationProcess.MainWindowHandle
+    $root = [Windows.Automation.AutomationElement]::FromHandle($handle)
+    $closeId = [Windows.Automation.PropertyCondition]::new(
+        [Windows.Automation.AutomationElement]::AutomationIdProperty, 'WindowCloseButton')
+    $close = $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $closeId)
+    if ($null -ne $close -and -not $close.Current.IsOffscreen) {
+        [ClearWindowGeometryProbe]::Activate($handle)
+        Click-AppCaptionControl $handle $root 'WindowCloseButton' 20
+        return 'caption-button'
+    }
+    if (-not $ApplicationProcess.CloseMainWindow()) {
+        throw 'The application rejected its close request.'
+    }
+    return 'WM_CLOSE'
+}
+
+function Test-NativeCaptionActions {
+    param(
+        [Diagnostics.Process] $ApplicationProcess,
+        [string] $EvidenceDirectory,
+        [scriptblock] $CaptureWindow
+    )
+    Initialize-WindowGeometryProbe
+    $ApplicationProcess.Refresh()
+    $handle = $ApplicationProcess.MainWindowHandle
+    $root = [Windows.Automation.AutomationElement]::FromHandle($handle)
+    $captionId = [Windows.Automation.PropertyCondition]::new(
+        [Windows.Automation.AutomationElement]::AutomationIdProperty, 'WindowTitleText')
+    if ($null -eq $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $captionId)) {
+        return [pscustomobject]@{ status = 'not-applicable'; reason = 'This platform uses its native caption.' }
+    }
+    $before = [ClearWindowGeometryProbe]::Read($handle)
+    [ClearWindowGeometryProbe]::Activate($handle)
+    $record = [ordered]@{
+        status = 'running'
+        input = 'Native pointer clicks on caption controls, double-click and taskbar restore'
+        style = $before.WindowStyle
+        maximizedAndRestored = $false
+        minimized = $false
+        taskbarRestored = $false
+        titleDoubleClick = $false
+    }
+    try {
+        # Keep the normal Windows window contract despite drawing the caption in the app.
+        $requiredStyles = 0x00CF0000 # Caption, thick frame, system menu, minimize and maximize boxes.
+        if (($before.WindowStyle -band $requiredStyles) -ne $requiredStyles) {
+            throw 'The app frame removed native caption, resize or system-menu window styles.'
+        }
+        Click-AppCaptionControl $handle $root 'WindowMaximizeButton' 9
+        Wait-WindowVisualState $handle 'Maximized'
+        Start-Sleep -Milliseconds 200
+        & $CaptureWindow 'window-caption-maximized' | Out-Null
+        Click-AppCaptionControl $handle $root 'WindowMaximizeButton' 9
+        Wait-WindowVisualState $handle 'Normal'
+        $record.maximizedAndRestored = $true
+
+        $titlePoint = [ClearWindowGeometryProbe]::FindDragPoint($handle, 2)
+        [ClearWindowGeometryProbe]::DoubleClick($titlePoint)
+        Wait-WindowVisualState $handle 'Maximized'
+        $titlePoint = [ClearWindowGeometryProbe]::FindDragPoint($handle, 2)
+        [ClearWindowGeometryProbe]::DoubleClick($titlePoint)
+        Wait-WindowVisualState $handle 'Normal'
+        $record.titleDoubleClick = $true
+
+        Click-AppCaptionControl $handle $root 'WindowMinimizeButton' 8
+        Wait-WindowVisualState $handle 'Minimized'
+        $record.minimized = $true
+        $taskbarCondition = [Windows.Automation.PropertyCondition]::new(
+            [Windows.Automation.AutomationElement]::ClassNameProperty, 'Shell_TrayWnd')
+        $taskbar = [Windows.Automation.AutomationElement]::RootElement.FindFirst(
+            [Windows.Automation.TreeScope]::Children, $taskbarCondition)
+        if ($null -eq $taskbar) { throw 'The native taskbar is unavailable for the restore check.' }
+        $buttonCondition = [Windows.Automation.PropertyCondition]::new(
+            [Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
+        $appName = $ApplicationProcess.ProcessName
+        $buttons = @($taskbar.FindAll([Windows.Automation.TreeScope]::Descendants, $buttonCondition) |
+            Where-Object {
+                -not $_.Current.IsOffscreen -and
+                $_.Current.Name -match ('\b' + [regex]::Escape($appName) + '\b')
+            })
+        if ($buttons.Count -ne 1) {
+            throw "Expected one taskbar button belonging to $appName, found $($buttons.Count)."
+        }
+        $record['taskbarButtonName'] = $buttons[0].Current.Name
+        $position = $buttons[0].GetClickablePoint()
+        $point = [ClearWindowGeometryProbe+Point]::new()
+        $point.X = [int]$position.X
+        $point.Y = [int]$position.Y
+        [ClearWindowGeometryProbe]::Click($point, $false)
+        Wait-WindowVisualState $handle 'Normal'
+        $record.taskbarRestored = $true
+        Start-Sleep -Milliseconds 200
+        & $CaptureWindow 'window-taskbar-restored' | Out-Null
+        $record.status = 'passed'
+    } catch {
+        $record['error'] = $_.Exception.Message
+        throw
+    } finally {
+        $record | ConvertTo-Json -Depth 5 |
+            Set-Content (Join-Path $EvidenceDirectory 'window-caption-actions.json') -Encoding utf8
+        if (-not $ApplicationProcess.HasExited) {
+            [ClearWindowGeometryProbe]::RequestState($handle, 0xF120)
+            Wait-WindowVisualState $handle 'Normal'
+            [ClearWindowGeometryProbe]::RestoreBounds($handle, $before.WindowBounds)
+        }
+    }
+    return $record
 }

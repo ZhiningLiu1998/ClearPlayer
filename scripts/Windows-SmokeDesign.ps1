@@ -216,6 +216,72 @@ function Get-DesignPlaylistItems {
     return @($playlist.FindAll([Windows.Automation.TreeScope]::Descendants, $condition))
 }
 
+function Save-DesignPlaylistScrollbars {
+    param([string] $MediaPath)
+    $directory = Join-Path $temporary 'Long playlist'
+    New-Item -ItemType Directory -Force -Path $directory | Out-Null
+    $paths = @(
+        foreach ($index in 1..32) {
+            $path = Join-Path $directory ('Sintel scene {0:00}.mp4' -f $index)
+            New-Item -ItemType HardLink -Path $path -Value $MediaPath | Out-Null
+            $path
+        }
+    )
+    $selection = Open-NativeMediaPicker 'design-long-playlist-picker' -UseKeyboard
+    $quotedPaths = ($paths | ForEach-Object { '"' + $_ + '"' }) -join ' '
+    $selection.Record.requestedPath = $quotedPaths
+    $field = [IntPtr]$selection.Fields.Field.WindowHandle
+    [ClearPlayerSmokeWindow]::SetControlText($field, $quotedPaths)
+    $selection.Record.selectedPath = [ClearPlayerSmokeWindow]::GetControlText($field)
+    if ($selection.Record.selectedPath -cne $quotedPaths) {
+        throw 'The native picker did not retain the complete multi-file selection.'
+    }
+    Click-NativePickerButton $selection $selection.Fields.Accept 'Open'
+    Focus-Application
+    Wait-For -Description 'the first item in the long playlist' -Condition {
+        $window.Current.Name -ceq 'Sintel scene 01.mp4 - ClearPlayer'
+    }
+    Wait-PlaybackState -Action Pause -Name design-long-playlist-playing
+    Click-AppControl 'PlayPauseButton'
+    Wait-PlaybackState -Action Play -Name design-long-playlist-paused
+    Click-AppControl 'PlaylistButton'
+    $scrollCondition = [Windows.Automation.PropertyCondition]::new(
+        [Windows.Automation.AutomationElement]::ControlTypeProperty,
+        [Windows.Automation.ControlType]::ScrollBar)
+    $script:designScrollbar = $null
+    Wait-For -Description 'the long playlist vertical scrollbar' -Condition {
+        $list = Find-VisibleAppControl 'PlaylistList'
+        if ($null -eq $list) { return $false }
+        $bars = @($list.FindAll([Windows.Automation.TreeScope]::Descendants, $scrollCondition) |
+            Where-Object {
+                -not $_.Current.IsOffscreen -and
+                $_.Current.BoundingRectangle.Height -gt 100 -and
+                $_.Current.BoundingRectangle.Height -gt $_.Current.BoundingRectangle.Width
+            })
+        if ($bars.Count -ne 1) { return $false }
+        $script:designScrollbar = $bars[0]
+        return $true
+    }
+    Move-PointerInVideo -Horizontal 0.15 -Vertical 0.2
+    Start-Sleep -Milliseconds 700
+    Save-DesignLayout 'design-09b-playlist-scrollbar-collapsed'
+    $bar = $designScrollbar.Current.BoundingRectangle
+    [ClearPlayerSmokeWindow]::SetCursorPos(
+        [int]($bar.X + $bar.Width / 2), [int]($bar.Y + $bar.Height / 2)) | Out-Null
+    Start-Sleep -Milliseconds 700
+    Save-WindowImage 'design-09c-playlist-scrollbar-expanded' | Out-Null
+    [ordered]@{
+        fixtureCount = $paths.Count
+        source = 'Native Ctrl+O picker with 32 actual media files.'
+        scrollbar = @{ x = $bar.X; y = $bar.Y; width = $bar.Width; height = $bar.Height }
+        collapsedScreenshot = 'design-09b-playlist-scrollbar-collapsed.png'
+        expandedScreenshot = 'design-09c-playlist-scrollbar-expanded.png'
+    } | ConvertTo-Json -Depth 4 | Set-Content "$EvidenceDirectory/design-playlist-scrollbars.json"
+    Move-PointerInVideo -Horizontal 0.15 -Vertical 0.2
+    Click-AppControl 'PlaylistButton'
+    $result.checks.Add('The native multi-file picker opens a long playlist; screenshots cover the settled collapsed and expanded scrollbar.')
+}
+
 function Invoke-DesignReviewJourney {
     param([switch] $ReuseDisplay)
     $existingDisplay = if ($ReuseDisplay) { $result.designReview.display } else { $null }
@@ -233,7 +299,10 @@ function Invoke-DesignReviewJourney {
         -ApplicationProcess $process -EvidenceDirectory $EvidenceDirectory `
         -CaptureWindow { param($name) Save-DesignLayout $name }
     Focus-Application
-    $result.designReview.windowDragging = Test-NativeWindowDragging `
+    $result.designReview.windowKeyboard = Test-NativeWindowKeyboard `
+        -ApplicationProcess $process -EvidenceDirectory $EvidenceDirectory `
+        -CaptureWindow { param($name) Save-DesignLayout $name }
+    $result.designReview.captionActions = Test-NativeCaptionActions `
         -ApplicationProcess $process -EvidenceDirectory $EvidenceDirectory `
         -CaptureWindow { param($name) Save-DesignLayout $name }
     $playlistToggle = Find-VisibleAppControl 'PlaylistButton'
@@ -269,6 +338,10 @@ function Invoke-DesignReviewJourney {
     Wait-PlaybackState -Action Play -Name design-paused
     Move-PointerInVideo -Horizontal 0.15 -Vertical 0.2
     Save-DesignLayout 'design-02-playback'
+    # Exercise all resize areas with the real VLC child window present, including both video edges.
+    $result.designReview.windowDragging = Test-NativeWindowDragging `
+        -ApplicationProcess $process -EvidenceDirectory $EvidenceDirectory `
+        -CaptureWindow { param($name) Save-DesignLayout $name }
     $playBounds = (Find-VisibleAppControl 'PlayPauseButton').Current.BoundingRectangle
     if (-not [ClearPlayerSmokeWindow]::SetCursorPos(
         [int]($playBounds.X + $playBounds.Width / 2), [int]($playBounds.Y + $playBounds.Height / 2))) {
@@ -399,6 +472,7 @@ function Invoke-DesignReviewJourney {
             $current.Right -eq 480 -and $current.Bottom -eq 320
     }
     Set-DesignWindowSize 1040 640
+    Save-DesignPlaylistScrollbars -MediaPath $media
 
     Send-ApplicationKey -VirtualKey 0x46 -Name F
     Wait-For -Description 'full-screen mode for design review' -Condition {
@@ -463,6 +537,8 @@ function Test-StartupErrorWindow {
         fixture = 'Original packaged executable; native VLC directory temporarily removed in the disposable unpacked test copy.'
         processId = $null
         exitCode = $null
+        copiedTechnicalDetails = $false
+        closeInput = $null
     }
     Move-Item -LiteralPath $nativeDirectory -Destination $heldDirectory
     try {
@@ -488,13 +564,32 @@ function Test-StartupErrorWindow {
         if ('ClearBackdropFixture' -as [type]) { [ClearBackdropFixture]::StartBehind($startupHandle) }
         Start-Sleep -Milliseconds 400
         $startupRoot = [Windows.Automation.AutomationElement]::FromHandle($startupHandle)
-        $startupText = @($startupRoot.FindAll([Windows.Automation.TreeScope]::Descendants,
-            [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name })
-        if (-not ($startupText -match 'ClearPlayer could not start its playback engine')) {
-            throw 'The missing-engine fixture did not show the intended startup error.'
+        $startupControls = @{}
+        foreach ($id in @('StartupErrorMessage', 'CopyDetailsButton', 'StartupCloseButton')) {
+            $condition = [Windows.Automation.PropertyCondition]::new(
+                [Windows.Automation.AutomationElement]::AutomationIdProperty, $id)
+            $control = $startupRoot.FindFirst([Windows.Automation.TreeScope]::Descendants, $condition)
+            if ($null -eq $control -or $control.Current.IsOffscreen) {
+                throw "The startup error window is missing $id."
+            }
+            $startupControls[$id] = $control
+        }
+        if ($startupControls.StartupErrorMessage.Current.Name -notmatch 'extract the whole zip') {
+            throw 'The missing-engine error does not explain how to recover.'
         }
         Save-WindowImage 'design-12-startup-error' -Handle $startupHandle | Out-Null
-        if (-not $startupProcess.CloseMainWindow() -or -not $startupProcess.WaitForExit(10000)) {
+        $copyPoint = $startupControls.CopyDetailsButton.GetClickablePoint()
+        [ClearPlayerSmokeWindow]::ClickAt([int]$copyPoint.X, [int]$copyPoint.Y)
+        $copyTimer = [Diagnostics.Stopwatch]::StartNew()
+        while ($startupControls.CopyDetailsButton.Current.Name -ne 'Copied') {
+            if ($copyTimer.Elapsed.TotalSeconds -gt 5) { throw 'Copy details did not confirm clipboard success.' }
+            Start-Sleep -Milliseconds 100
+        }
+        $startupReport.copiedTechnicalDetails = $true
+        $closePoint = $startupControls.StartupCloseButton.GetClickablePoint()
+        [ClearPlayerSmokeWindow]::ClickAt([int]$closePoint.X, [int]$closePoint.Y)
+        $startupReport.closeInput = 'Visible Close button clicked with native input'
+        if (-not $startupProcess.WaitForExit(10000)) {
             throw 'The startup error window did not close normally.'
         }
         $startupReport.exitCode = $startupProcess.ExitCode

@@ -106,6 +106,7 @@ public partial class MainWindow : Window
         _history = history ?? new PlaybackHistory();
         InitializeComponent();
         DarkTitleBar.Apply(this);
+        WindowCorners.Attach(this);
         Backdrop = WindowBackdrop.Attach(this, "SurfaceBaseBrush", backdropSettings, backdropPolicy);
         Backdrop.BindSwitch(FrostedGlassButton);
 

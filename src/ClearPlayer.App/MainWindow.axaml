@@ -143,6 +143,18 @@
     <Style Selector="StackPanel#TransportButtons">
       <Setter Property="Spacing" Value="8" />
     </Style>
+    <!-- App-drawn frame: the native video window stays clear of the side resize borders, which it would cover. -->
+    <Style Selector=":is(Window).appFrame c|PlayerVideoView">
+      <Setter Property="Margin" Value="8,0" />
+    </Style>
+    <Style Selector=":is(Window).appFrame[WindowState=Maximized] c|PlayerVideoView, :is(Window).appFrame[WindowState=FullScreen] c|PlayerVideoView">
+      <Setter Property="Margin" Value="0" />
+    </Style>
+    <!-- Full-screen strip: flush with the screen edges, rounded only at the end of the fill. -->
+    <Style Selector="ProgressBar.strip /template/ Border#PART_Indicator">
+      <Setter Property="CornerRadius" Value="0,1.5,1.5,0" />
+    </Style>
+
     <!-- Narrow windows: tighter margins and buttons; the volume slider yields to mute and arrow keys. -->
     <Style Selector="Grid#Root.narrow Grid#TransportControls">
       <Setter Property="Margin" Value="12,2,12,4" />
@@ -330,8 +342,8 @@
             </StackPanel>
           </Grid>
         </Grid>
-        <ProgressBar x:Name="ProgressStrip" IsVisible="False" Height="3" MinHeight="3" VerticalAlignment="Bottom"
-                     Minimum="0" Maximum="1" CornerRadius="1.5" Background="{DynamicResource TrackBrush}"
+        <ProgressBar x:Name="ProgressStrip" Classes="strip" IsVisible="False" Height="3" MinHeight="3" VerticalAlignment="Bottom"
+                     Minimum="0" Maximum="1" CornerRadius="0" Background="{DynamicResource TrackBrush}"
                      Foreground="{DynamicResource TrackFillBrush}" AutomationProperties.Name="Playback progress" />
       </Panel>
     </Border>

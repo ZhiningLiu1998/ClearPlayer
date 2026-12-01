@@ -2,7 +2,6 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
-using Avalonia.Media;
 using Avalonia.Threading;
 using Clear.Appearance;
 
@@ -30,20 +29,7 @@ public partial class App : Application
         catch (Exception error)
         {
             // Usually the bundled VLC libraries are missing or cannot be loaded.
-            return new Window
-            {
-                Title = "ClearPlayer",
-                Width = 520,
-                SizeToContent = SizeToContent.Height,
-                CanResize = false,
-                WindowStartupLocation = WindowStartupLocation.CenterScreen,
-                Content = new SelectableTextBlock
-                {
-                    Margin = new Thickness(24),
-                    TextWrapping = TextWrapping.Wrap,
-                    Text = "ClearPlayer could not start its playback engine.\n\n" + error.Message
-                }
-            };
+            return new StartupErrorWindow(error.ToString());
         }
 
         if (files.Length > 0)
