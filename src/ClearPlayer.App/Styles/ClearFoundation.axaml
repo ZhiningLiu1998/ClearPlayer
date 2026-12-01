@@ -144,10 +144,13 @@
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
         <Setter Property="Template">
+          <!-- The whole button takes the pointer; hover and press fill a radius-6 shape inset 4 px. -->
           <ControlTemplate>
-            <ContentPresenter Name="PART_ContentPresenter" Background="{TemplateBinding Background}"
-                              Content="{TemplateBinding Content}"
-                              HorizontalContentAlignment="Center" VerticalContentAlignment="Center" />
+            <Border Background="Transparent">
+              <ContentPresenter Name="PART_ContentPresenter" Margin="4" CornerRadius="{StaticResource ControlCornerRadius}"
+                                Background="{TemplateBinding Background}" Content="{TemplateBinding Content}"
+                                HorizontalContentAlignment="Center" VerticalContentAlignment="Center" />
+            </Border>
           </ControlTemplate>
         </Setter>
         <Style Selector="^:pointerover">
@@ -238,12 +241,14 @@
                   BorderBrush="{DynamicResource ElevatedBorderBrush}" CornerRadius="8" ClipToBounds="True">
             <VisualLayerManager>
               <DockPanel>
+                <!-- Avalonia answers WM_NCHITTEST with the hit visual's value, Client by default: the band is the caption. -->
                 <Grid Name="PART_TitleBar" DockPanel.Dock="Top" Height="31" Background="Transparent"
-                      ColumnDefinitions="*,Auto">
+                      ColumnDefinitions="*,Auto" Win32Properties.NonClientHitTestResult="Caption">
                   <!-- Without an icon the title moves to the icon's place. -->
                   <DockPanel Margin="12,0,0,0">
                     <Image Name="PART_Icon" DockPanel.Dock="Left" Width="16" Height="16" Margin="0,0,10,0"
-                           VerticalAlignment="Center" IsVisible="False" IsHitTestVisible="False" />
+                           VerticalAlignment="Center" IsVisible="False" IsHitTestVisible="False"
+                           AutomationProperties.AccessibilityView="Raw" />
                     <TextBlock Name="PART_Title" Text="{TemplateBinding Title}"
                                AutomationProperties.AutomationId="WindowTitleText" VerticalAlignment="Center"
                                FontSize="{StaticResource CaptionFontSize}" TextTrimming="CharacterEllipsis"

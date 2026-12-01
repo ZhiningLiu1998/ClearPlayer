@@ -76,7 +76,7 @@ public static class ClearWindowGeometryProbe
     {
         public Rect WindowBounds, FrameBounds, RegionBounds;
         public uint Dpi, WindowStyle, ExtendedStyle;
-        public bool Maximized, Minimized;
+        public bool Maximized, Minimized, Foreground;
         public int FrameBoundsResult, CornerPreferenceResult, CornerPreference, RegionKind;
         public List<CornerRow> RegionRows = new List<CornerRow>();
         public List<CornerRow> VisibleFrameRows = new List<CornerRow>();
@@ -121,6 +121,10 @@ public static class ClearWindowGeometryProbe
     private static extern IntPtr GetAncestor(IntPtr window, uint flags);
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW", SetLastError = true)]
+    private static extern bool ReadSystemParameter(uint action, uint parameter, out int value, uint flags);
+    [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW", SetLastError = true)]
+    private static extern bool WriteSystemParameter(uint action, uint parameter, IntPtr value, uint flags);
     [DllImport("user32.dll", SetLastError = true)]
     private static extern uint SendInput(uint count, Input[] inputs, int size);
     [DllImport("user32.dll", SetLastError = true)]
@@ -154,6 +158,21 @@ public static class ClearWindowGeometryProbe
     {
         uint state = GetMenuState(GetSystemMenu(window, false), command, 0);
         return state != UInt32.MaxValue && (state & 3) == 0;
+    }
+
+    public static bool FullWindowDragging()
+    {
+        int value;
+        if (!ReadSystemParameter(0x0026, 0, out value, 0))
+            throw new Win32Exception(Marshal.GetLastWin32Error(), "Cannot read the live-dragging setting.");
+        return value != 0;
+    }
+
+    public static void SetFullWindowDragging(bool enabled)
+    {
+        // Session only: do not persist a smoke-test setting in the user profile.
+        if (!WriteSystemParameter(0x0025, enabled ? 1u : 0u, IntPtr.Zero, 0))
+            throw new Win32Exception(Marshal.GetLastWin32Error(), "Cannot set live window dragging.");
     }
 
     public static Point FindDragPoint(IntPtr window, int hitTest)
@@ -203,7 +222,7 @@ public static class ClearWindowGeometryProbe
             {
                 if (!SetCursorPos(from.X + dx * step / 6, from.Y + dy * step / 6))
                     throw new Win32Exception(Marshal.GetLastWin32Error(), "Cannot drag the test pointer.");
-                Thread.Sleep(50);
+                Thread.Sleep(captureStep == null ? 50 : 120);
                 if (captureStep != null) captureStep(step);
             }
         }
@@ -231,6 +250,32 @@ public static class ClearWindowGeometryProbe
         Click(point, false);
         Thread.Sleep((int)Math.Min(80u, GetDoubleClickTime() / 4));
         Click(point, false);
+    }
+
+    public static void InspectCaptionButton(Point point, Point cancelTo, Action<bool> capture)
+    {
+        if (capture == null) throw new ArgumentNullException("capture");
+        if (!SetCursorPos(point.X, point.Y))
+            throw new Win32Exception(Marshal.GetLastWin32Error(), "Cannot hover the caption button.");
+        Thread.Sleep(180);
+        capture(false);
+        MouseButton(true);
+        try
+        {
+            Thread.Sleep(120);
+            capture(true);
+        }
+        finally
+        {
+            // Release away from the button so a pressed-state capture does not invoke its action.
+            try
+            {
+                if (!SetCursorPos(cancelTo.X, cancelTo.Y))
+                    throw new Win32Exception(Marshal.GetLastWin32Error(), "Cannot cancel the caption press.");
+                Thread.Sleep(80);
+            }
+            finally { MouseButton(false); }
+        }
     }
 
     public static int HitTest(IntPtr window, Point point)
@@ -312,6 +357,7 @@ public static class ClearWindowGeometryProbe
         result.ExtendedStyle = unchecked((uint)GetWindowLongPtr(window, -20).ToInt64());
         result.Maximized = IsZoomed(window);
         result.Minimized = IsIconic(window);
+        result.Foreground = GetForegroundWindow() == window;
         result.FrameBoundsResult = DwmGetWindowAttribute(window, 9, out result.FrameBounds, Marshal.SizeOf(typeof(Rect)));
         result.CornerPreferenceResult = DwmGetWindowAttribute(window, 33, out result.CornerPreference, sizeof(int));
         var region = CreateRectRgn(0, 0, 0, 0);

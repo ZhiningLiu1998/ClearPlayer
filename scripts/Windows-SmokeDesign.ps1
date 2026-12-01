@@ -423,6 +423,8 @@ function Invoke-DesignReviewJourney {
         return $true
     }
     $handle = [IntPtr]$designDialog.Current.NativeWindowHandle
+    Save-NativeWindowFrame -WindowHandle $process.MainWindowHandle `
+        -Directory $EvidenceDirectory -Name 'window-caption-inactive'
     if (('ClearBackdropFixture' -as [type]) -and [ClearBackdropFixture]::IsRunning) {
         [ClearBackdropFixture]::PlaceBehind($handle)
         Start-Sleep -Milliseconds 100

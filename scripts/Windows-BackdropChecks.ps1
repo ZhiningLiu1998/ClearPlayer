@@ -175,13 +175,14 @@ function Save-BackdropCaption {
     $x = [int](($outer.Left + $outer.Right - $width) / 2)
     $y = $client.Top - [int](12 * $scale)
     $root = [Windows.Automation.AutomationElement]::FromHandle($handle)
-    $titleId = [Windows.Automation.PropertyCondition]::new(
-        [Windows.Automation.AutomationElement]::AutomationIdProperty, 'WindowTitleText')
-    $title = $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $titleId)
+    # The decorative title is absent from Windows' UIA control view; caption buttons are exposed.
+    $captionId = [Windows.Automation.PropertyCondition]::new(
+        [Windows.Automation.AutomationElement]::AutomationIdProperty, 'WindowCloseButton')
+    $captionButton = $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $captionId)
     $captionKind = 'native'
-    if ($null -ne $title -and -not $title.Current.IsOffscreen) {
+    if ($null -ne $captionButton -and -not $captionButton.Current.IsOffscreen) {
         $captionKind = 'app-frame'
-        $bounds = $title.Current.BoundingRectangle
+        $bounds = $captionButton.Current.BoundingRectangle
         $y = [int]($bounds.Y + ($bounds.Height - $height) / 2)
         if ($bounds.Height -lt $height -or $y -lt $client.Top -or $y + $height -gt $client.Top + 40 * $scale) {
             throw 'The app-drawn caption is outside its expected visible title-bar area.'

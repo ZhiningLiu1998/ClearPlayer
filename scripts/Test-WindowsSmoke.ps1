@@ -295,7 +295,8 @@ function Compare-VideoSamples {
 }
 
 function Close-ApplicationCleanly {
-    $result.closeInput = Close-NativeAppWindow $process
+    param([switch] $MaximizedCorner)
+    $result.closeInput = Close-NativeAppWindow $process -MaximizedCorner:$MaximizedCorner
     if (-not $process.WaitForExit(10000)) { throw 'The application did not exit cleanly within 10 seconds.' }
     $result.exitCode = $process.ExitCode
     if ($process.ExitCode -ne 0) { throw "The application exited with code $($process.ExitCode)." }
@@ -380,14 +381,14 @@ try {
     $window = [Windows.Automation.AutomationElement]::FromHandle($process.MainWindowHandle)
     if ($Scenario -eq 'design-review') {
         Invoke-DesignReviewJourney
-        Close-ApplicationCleanly
+        Close-ApplicationCleanly -MaximizedCorner
         $result.startupError = Test-StartupErrorWindow -ApplicationDirectory $configs[0].Directory.FullName
         $result.passed = $true
         return
     }
     if ($Scenario -eq 'frosted-glass') {
         Invoke-BackdropPlayerJourney
-        Close-ApplicationCleanly
+        Close-ApplicationCleanly -MaximizedCorner
         $result.startupError = Test-StartupErrorWindow -ApplicationDirectory $configs[0].Directory.FullName
         $originalBackdrop = Get-Content "$EvidenceDirectory/backdrop/backdrop.json" -Raw | ConvertFrom-Json
         $result.reportedBackdropState = Invoke-BackdropStateProbe `

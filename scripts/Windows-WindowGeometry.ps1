@@ -13,8 +13,8 @@ function Save-WindowGeometry {
         Set-Content -LiteralPath $Path -Encoding utf8
 }
 
-function Save-NativeResizeFrame {
-    param([IntPtr] $WindowHandle, [string] $Directory, [int] $Step)
+function Save-NativeWindowFrame {
+    param([IntPtr] $WindowHandle, [string] $Directory, [string] $Name)
     New-Item -ItemType Directory -Force -Path $Directory | Out-Null
     $geometry = [ClearWindowGeometryProbe]::Read($WindowHandle)
     $bounds = $geometry.WindowBounds
@@ -22,13 +22,13 @@ function Save-NativeResizeFrame {
     $graphics = [Drawing.Graphics]::FromImage($bitmap)
     try {
         $graphics.CopyFromScreen($bounds.Left, $bounds.Top, 0, 0, $bitmap.Size)
-        $bitmap.Save((Join-Path $Directory "$Step.png"), [Drawing.Imaging.ImageFormat]::Png)
+        $bitmap.Save((Join-Path $Directory "$Name.png"), [Drawing.Imaging.ImageFormat]::Png)
     } finally {
         $graphics.Dispose()
         $bitmap.Dispose()
     }
     @{ capturedUtc = [DateTimeOffset]::UtcNow.ToString('o'); geometry = $geometry } |
-        ConvertTo-Json -Depth 7 | Set-Content (Join-Path $Directory "$Step.json") -Encoding utf8
+        ConvertTo-Json -Depth 7 | Set-Content (Join-Path $Directory "$Name.json") -Encoding utf8
 }
 
 function Wait-WindowVisualState {
@@ -114,8 +114,17 @@ function Test-NativeWindowDragging {
     $ApplicationProcess.Refresh()
     $dragWindowHandle = $ApplicationProcess.MainWindowHandle
     $original = [ClearWindowGeometryProbe]::Read($dragWindowHandle)
-    $dragReport = [ordered]@{ status = 'running'; input = 'Native pointer hit testing and SendInput'; cases = @() }
+    $originalFullDragging = [ClearWindowGeometryProbe]::FullWindowDragging()
+    $dragReport = [ordered]@{
+        status = 'running'; input = 'Native pointer hit testing and SendInput'; cases = @()
+        fullWindowDragging = [ordered]@{ original = $originalFullDragging; during = $null; restored = $null }
+    }
     try {
+        if (-not $originalFullDragging) { [ClearWindowGeometryProbe]::SetFullWindowDragging($true) }
+        $dragReport.fullWindowDragging.during = [ClearWindowGeometryProbe]::FullWindowDragging()
+        if (-not $dragReport.fullWindowDragging.during) {
+            throw 'The isolated desktop did not enable live window contents during dragging.'
+        }
         foreach ($dragCase in @(
             @{ name = 'left-edge'; hit = 10; dx = 24; dy = 0 },
             @{ name = 'right-edge'; hit = 11; dx = 32; dy = 0 },
@@ -132,8 +141,8 @@ function Test-NativeWindowDragging {
             $captureStep = if ($dragCase.hit -in @(11, 17)) {
                 [Action[int]]{
                     param($step)
-                    Save-NativeResizeFrame -WindowHandle $dragWindowHandle `
-                        -Directory (Join-Path $EvidenceDirectory "resize-frames/$($dragCase.name)") -Step $step
+                    Save-NativeWindowFrame -WindowHandle $dragWindowHandle `
+                        -Directory (Join-Path $EvidenceDirectory "resize-frames/$($dragCase.name)") -Name "$step"
                 }
             } else { $null }
             [ClearWindowGeometryProbe]::Drag($dragStart, $dragCase.dx, $dragCase.dy, $captureStep)
@@ -144,6 +153,24 @@ function Test-NativeWindowDragging {
                 dx = $dragCase.dx; dy = $dragCase.dy; before = $dragBefore; after = $dragAfter
             }
             $dragReport.cases += $caseResult
+            if ($null -ne $captureStep) {
+                $changedFrames = 0
+                foreach ($step in 1..6) {
+                    $frame = Get-Content (Join-Path $EvidenceDirectory "resize-frames/$($dragCase.name)/$step.json") -Raw |
+                        ConvertFrom-Json
+                    $bounds = $frame.geometry.WindowBounds
+                    if (($bounds.Right - $bounds.Left) -ne
+                        ($dragBefore.WindowBounds.Right - $dragBefore.WindowBounds.Left) -or
+                        ($bounds.Bottom - $bounds.Top) -ne
+                        ($dragBefore.WindowBounds.Bottom - $dragBefore.WindowBounds.Top)) {
+                        $changedFrames++
+                    }
+                }
+                $caseResult['liveResizeFrames'] = @{ captured = 6; sizeChangedWhileHeld = $changedFrames }
+                if ($changedFrames -eq 0) {
+                    throw 'The live-resize captures did not observe a size change while the pointer was held.'
+                }
+            }
             & $CaptureWindow "window-drag-$($dragCase.name)" | Out-Null
             foreach ($axis in @('Left', 'Top', 'Right', 'Bottom')) {
                 $affected = switch ($axis) {
@@ -165,13 +192,26 @@ function Test-NativeWindowDragging {
         }
         $dragReport.status = 'passed'
     } catch {
+        $dragReport.status = 'failed'
         $dragReport['error'] = $_.Exception.Message
         throw
     } finally {
-        $dragReport | ConvertTo-Json -Depth 8 |
-            Set-Content -LiteralPath (Join-Path $EvidenceDirectory 'window-native-dragging.json') -Encoding utf8
-        if (-not $ApplicationProcess.HasExited) {
-            [ClearWindowGeometryProbe]::RestoreBounds($dragWindowHandle, $original.WindowBounds)
+        try {
+            if (-not $originalFullDragging) { [ClearWindowGeometryProbe]::SetFullWindowDragging($false) }
+            $dragReport.fullWindowDragging.restored = [ClearWindowGeometryProbe]::FullWindowDragging()
+            if ($dragReport.fullWindowDragging.restored -ne $originalFullDragging) {
+                throw 'The live-dragging setting did not return to its original value.'
+            }
+        } catch {
+            $dragReport.status = 'failed'
+            $dragReport['restoreError'] = $_.Exception.Message
+            throw
+        } finally {
+            $dragReport | ConvertTo-Json -Depth 8 |
+                Set-Content -LiteralPath (Join-Path $EvidenceDirectory 'window-native-dragging.json') -Encoding utf8
+            if (-not $ApplicationProcess.HasExited) {
+                [ClearWindowGeometryProbe]::RestoreBounds($dragWindowHandle, $original.WindowBounds)
+            }
         }
     }
     return $dragReport
@@ -287,7 +327,7 @@ function Click-AppCaptionControl {
 }
 
 function Close-NativeAppWindow {
-    param([Diagnostics.Process] $ApplicationProcess)
+    param([Diagnostics.Process] $ApplicationProcess, [switch] $MaximizedCorner)
     Initialize-WindowGeometryProbe
     $ApplicationProcess.Refresh()
     $handle = $ApplicationProcess.MainWindowHandle
@@ -297,6 +337,21 @@ function Close-NativeAppWindow {
     $close = $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $closeId)
     if ($null -ne $close -and -not $close.Current.IsOffscreen) {
         [ClearWindowGeometryProbe]::Activate($handle)
+        if ($MaximizedCorner) {
+            if (-not ([ClearWindowGeometryProbe]::Read($handle)).Maximized) {
+                Click-AppCaptionControl $handle $root 'WindowMaximizeButton' 9
+                Wait-WindowVisualState $handle 'Maximized'
+            }
+            $workArea = [ClearWindowGeometryProbe]::WorkArea($handle)
+            $corner = [ClearWindowGeometryProbe+Point]::new()
+            $corner.X = $workArea.Right - 1
+            $corner.Y = $workArea.Top
+            if ([ClearWindowGeometryProbe]::HitTest($handle, $corner) -ne 20) {
+                throw 'The maximized screen corner does not belong to the Close button.'
+            }
+            [ClearWindowGeometryProbe]::Click($corner, $false)
+            return 'caption-maximized-screen-corner'
+        }
         Click-AppCaptionControl $handle $root 'WindowCloseButton' 20
         return 'caption-button'
     }
@@ -304,6 +359,64 @@ function Close-NativeAppWindow {
         throw 'The application rejected its close request.'
     }
     return 'WM_CLOSE'
+}
+
+function Get-AppCaptionHitAreas {
+    param([IntPtr] $WindowHandle, $AutomationRoot)
+    foreach ($caption in @(
+        @{ id = 'WindowMinimizeButton'; hit = 8 },
+        @{ id = 'WindowMaximizeButton'; hit = 9 },
+        @{ id = 'WindowCloseButton'; hit = 20 }
+    )) {
+        $bounds = (Get-AppCaptionControl $AutomationRoot $caption.id).Current.BoundingRectangle
+        foreach ($x in @(($bounds.Left + 1), (($bounds.Left + $bounds.Right) / 2), ($bounds.Right - 1))) {
+            $point = [ClearWindowGeometryProbe+Point]::new()
+            $point.X = [int]$x
+            $point.Y = [int](($bounds.Top + $bounds.Bottom) / 2)
+            $actual = [ClearWindowGeometryProbe]::HitTest($WindowHandle, $point)
+            if ($actual -ne $caption.hit) {
+                throw "$($caption.id) lost its full hit area at ($($point.X), $($point.Y)): $actual."
+            }
+            [pscustomobject]@{ id = $caption.id; point = $point; hitTest = $actual }
+        }
+    }
+}
+
+function Save-NativeCaptionStates {
+    param(
+        [Diagnostics.Process] $ApplicationProcess,
+        [string] $EvidenceDirectory,
+        [string] $Label
+    )
+    Initialize-WindowGeometryProbe
+    $handle = $ApplicationProcess.MainWindowHandle
+    $root = [Windows.Automation.AutomationElement]::FromHandle($handle)
+    $condition = [Windows.Automation.PropertyCondition]::new(
+        [Windows.Automation.AutomationElement]::AutomationIdProperty, 'WindowCloseButton')
+    if ($null -eq $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $condition)) { return }
+    $before = [ClearWindowGeometryProbe]::Read($handle)
+    $cancelTo = [ClearWindowGeometryProbe+Point]::new()
+    $cancelTo.X = [int](($before.WindowBounds.Left + $before.WindowBounds.Right) / 2)
+    $cancelTo.Y = [int](($before.WindowBounds.Top + $before.WindowBounds.Bottom) / 2)
+    foreach ($id in @('WindowMinimizeButton', 'WindowMaximizeButton', 'WindowCloseButton')) {
+        $position = (Get-AppCaptionControl $root $id).GetClickablePoint()
+        $point = [ClearWindowGeometryProbe+Point]::new()
+        $point.X = [int]$position.X
+        $point.Y = [int]$position.Y
+        $directory = Join-Path $EvidenceDirectory "caption-states/$Label/$id"
+        $capture = [Action[bool]]{
+            param($pressed)
+            $name = if ($pressed) { 'pressed' } else { 'hover' }
+            # Pixel/geometry capture only: no cross-process UIA call while the mouse is held.
+            Save-NativeWindowFrame -WindowHandle $handle -Directory $directory -Name $name
+        }
+        [ClearWindowGeometryProbe]::InspectCaptionButton($point, $cancelTo, $capture)
+        if ($ApplicationProcess.HasExited) { throw "Capturing $id unexpectedly closed the application." }
+        $after = [ClearWindowGeometryProbe]::Read($handle)
+        if ($after.Maximized -ne $before.Maximized -or $after.Minimized -ne $before.Minimized) {
+            throw "Cancelling the pressed state invoked $id."
+        }
+    }
 }
 
 function Test-NativeCaptionActions {
@@ -317,7 +430,7 @@ function Test-NativeCaptionActions {
     $handle = $ApplicationProcess.MainWindowHandle
     $root = [Windows.Automation.AutomationElement]::FromHandle($handle)
     $captionId = [Windows.Automation.PropertyCondition]::new(
-        [Windows.Automation.AutomationElement]::AutomationIdProperty, 'WindowTitleText')
+        [Windows.Automation.AutomationElement]::AutomationIdProperty, 'WindowCloseButton')
     if ($null -eq $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $captionId)) {
         return [pscustomobject]@{ status = 'not-applicable'; reason = 'This platform uses its native caption.' }
     }
@@ -327,20 +440,38 @@ function Test-NativeCaptionActions {
         status = 'running'
         input = 'Native pointer clicks on caption controls, double-click and taskbar restore'
         style = $before.WindowStyle
+        accessibleTitle = $root.Current.Name
+        nativeTitle = $ApplicationProcess.MainWindowTitle
         maximizedAndRestored = $false
         minimized = $false
         taskbarRestored = $false
         titleDoubleClick = $false
     }
     try {
+        if ($record.accessibleTitle -cne $record.nativeTitle) {
+            throw 'The accessible window name differs from its native title.'
+        }
         # Keep the normal Windows window contract despite drawing the caption in the app.
         $requiredStyles = 0x00CF0000 # Caption, thick frame, system menu, minimize and maximize boxes.
         if (($before.WindowStyle -band $requiredStyles) -ne $requiredStyles) {
             throw 'The app frame removed native caption, resize or system-menu window styles.'
         }
+        $record['normalHitAreas'] = @(Get-AppCaptionHitAreas $handle $root)
+        Save-NativeCaptionStates $ApplicationProcess $EvidenceDirectory 'normal'
         Click-AppCaptionControl $handle $root 'WindowMaximizeButton' 9
         Wait-WindowVisualState $handle 'Maximized'
         Start-Sleep -Milliseconds 200
+        $record['maximizedHitAreas'] = @(Get-AppCaptionHitAreas $handle $root)
+        $workArea = [ClearWindowGeometryProbe]::WorkArea($handle)
+        $topRight = [ClearWindowGeometryProbe+Point]::new()
+        $topRight.X = $workArea.Right - 1
+        $topRight.Y = $workArea.Top
+        $cornerHit = [ClearWindowGeometryProbe]::HitTest($handle, $topRight)
+        $record['maximizedTopRight'] = @{ point = $topRight; hitTest = $cornerHit }
+        if ($cornerHit -ne 20) {
+            throw "The maximized screen corner no longer belongs to Close: hit test $cornerHit."
+        }
+        Save-NativeCaptionStates $ApplicationProcess $EvidenceDirectory 'maximized'
         & $CaptureWindow 'window-caption-maximized' | Out-Null
         Click-AppCaptionControl $handle $root 'WindowMaximizeButton' 9
         Wait-WindowVisualState $handle 'Normal'

@@ -3,6 +3,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
@@ -53,6 +54,45 @@ public sealed class WindowCornersTests
         Assert.True(CaptionButton(window, "WindowMinimizeButton").IsVisible);
         Assert.True(CaptionButton(window, "WindowMaximizeButton").IsVisible);
         Assert.True(CaptionButton(window, "WindowCloseButton").IsVisible);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(WindowState.Normal)]
+    [InlineData(WindowState.Maximized)]
+    public void CaptionSurfacesExposeDragAndButtonRolesWithoutMakingContentDraggable(WindowState state)
+    {
+        using var session = new FrameSession();
+        var window = session.Window;
+        window.WindowState = state;
+        Flush();
+
+        var titleBar = Part<Grid>(window, "PART_TitleBar");
+        AssertHitRole(titleBar, titleBar.Bounds.Width / 2, titleBar.Bounds.Height / 2, 2);
+        var title = Part<TextBlock>(window, "PART_Title");
+        AssertHitRole(title, title.Bounds.Width / 2, title.Bounds.Height / 2, 2);
+
+        foreach (var (id, code) in new[]
+        {
+            ("WindowMinimizeButton", 8), ("WindowMaximizeButton", 9), ("WindowCloseButton", 20)
+        })
+        {
+            var button = CaptionButton(window, id);
+            foreach (var x in new[] { 1, button.Bounds.Width / 2, button.Bounds.Width - 1 })
+                AssertHitRole(button, x, button.Bounds.Height / 2, code);
+        }
+
+        var content = Assert.IsType<Border>(window.Content);
+        AssertHitRole(content, content.Bounds.Width / 2, content.Bounds.Height / 2, 1);
+
+        void AssertHitRole(Control surface, double x, double y, int expected)
+        {
+            var point = surface.TranslatePoint(new Point(x, y), window);
+            Assert.NotNull(point);
+            var hit = window.GetVisualAt(point.Value,
+                visual => visual is not IInputElement input || input.IsHitTestVisible && input.IsEffectivelyVisible);
+            Assert.NotNull(hit);
+            Assert.Equal(expected, (int)Win32Properties.GetNonClientHitTestResult(hit));
+        }
     }
 
     [AvaloniaFact]
