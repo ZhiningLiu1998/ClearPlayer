@@ -138,7 +138,7 @@ function Invoke-FilePickerJourney {
         $result.checks.Add('The empty-state Open files button opens the native picker; Cancel preserves a usable empty window.')
 
         $mediaDirectory = Join-Path $temporary 'Media files 视频'
-        New-Item -ItemType Directory -Path $mediaDirectory | Out-Null
+        New-Item -ItemType Directory -Force -Path $mediaDirectory | Out-Null
         $mediaPath = Join-Path $mediaDirectory 'Chosen clip 视频.mp4'
         Copy-Item -LiteralPath $FixturePath -Destination $mediaPath
         $selection = Open-NativeMediaPicker 'picker-select'
