@@ -193,7 +193,9 @@ capture and no animation; dialogs stay opaque.
   it off. The choice is on by default and saved per app in `%LOCALAPPDATA%\<App>\settings.json`
   only when it changes. System settings are read at start, on activation, on theme or contrast
   changes and, on Windows, on settings, power-saving and session messages; macOS picks up changes at
-  the next activation.
+  the next activation. The native effect is requested only while the window is shown and not full
+  screen; showing it again requests the effect with the saved choice, a minimized window keeps its
+  request, and a closed window reads no more settings. The switch updates only when its state changes.
 
 | Key | Light | Dark |
 | --- | --- | --- |
@@ -203,7 +205,7 @@ capture and no animation; dialogs stay opaque.
 The tints are the lightest that keep, in the worst case (a white backdrop behind a dark window, a
 black one behind a light window, alpha compositing in sRGB), secondary text at 4.5:1 and the accent
 glyph of a toggled button at 3:1 also under its hover and pressed fills: secondary text on dark base
-4.63, dark list 5.13, light base 4.81, light list 5.23; toggled glyph under the pressed fill 3.89 dark
+4.63, dark list 5.16, light base 4.81, light list 5.23; toggled glyph under the pressed fill 3.89 dark
 and 3.05 light; primary text at rest 10.6 or more. `AccentTextBrush` text on a light tint over black stays
 below 4.5:1, so light frosted chrome carries accent only as glyphs.
 

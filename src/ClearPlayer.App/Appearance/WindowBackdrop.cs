@@ -399,6 +399,8 @@ public static class SystemBackdropPolicy
 /// the windows behind, or the macOS behind-window effect view. The window carries the "glass" class only
 /// while the platform reports a blur level. That report does not prove the blur is visible: a reported
 /// acrylic level can still draw black, which is why software graphics adapters are gated beforehand.
+/// The effect is requested only while the window is shown and not full screen; a closed window reads no
+/// more settings. <see cref="Changed"/> is raised only when what it reports changes.
 /// </summary>
 public sealed class WindowBackdrop
 {
@@ -422,6 +424,8 @@ public sealed class WindowBackdrop
     private bool _active;
     private IDisposable? _opaqueBackground;
     private bool _refreshQueued;
+    private bool _closed;
+    private (BackdropAvailability Availability, bool Preferred, bool Active) _notified;
 
     private WindowBackdrop(Window window, string opaqueBackgroundKey, IBackdropSettings? settings, IBackdropPolicy policy)
     {
@@ -470,11 +474,14 @@ public sealed class WindowBackdrop
     /// </summary>
     public bool IsActive => _active;
 
+    /// <summary>Raised when <see cref="Availability"/>, <see cref="Preferred"/> or <see cref="IsActive"/> changes.</summary>
     public event EventHandler? Changed;
 
-    /// <summary>Reads the system settings again and applies them.</summary>
+    /// <summary>Reads the system settings again and applies them; nothing once the window is closed.</summary>
     public void Refresh()
     {
+        if (_closed)
+            return;
         _system = _policy.Read(_window);
         Apply();
     }
@@ -517,12 +524,13 @@ public sealed class WindowBackdrop
 
         _window.PropertyChanged += (_, e) =>
         {
-            if (e.Property == Window.WindowStateProperty)
+            if (e.Property == Window.WindowStateProperty || e.Property == Visual.IsVisibleProperty)
                 Apply();
             else if (e.Property == TopLevel.ActualTransparencyLevelProperty)
                 OnActualLevelChanged();
         };
         _window.Activated += (_, _) => Refresh();
+        _window.Closed += (_, _) => Stop();
         if (_window.PlatformSettings is { } platform)
         {
             EventHandler<PlatformColorValues> colorsChanged = (_, _) => QueueRefresh();
@@ -571,11 +579,16 @@ public sealed class WindowBackdrop
         });
     }
 
-    private bool Wanted => _preferred && _system == BackdropAvailability.Available
-                                      && _window.WindowState != WindowState.FullScreen;
+    // Hidden and closed windows keep no native effect; showing requests it again. A minimized window keeps its
+    // request: nothing measured shows that dropping it saves anything, and it avoids an unverified switch of the
+    // chrome while the window is restored.
+    private bool Wanted => !_closed && _preferred && _system == BackdropAvailability.Available && _window.IsVisible
+                           && _window.WindowState != WindowState.FullScreen;
 
     private void Apply()
     {
+        if (_closed)
+            return;
         if (Wanted)
         {
             _window.TransparencyLevelHint = FrostLevels;
@@ -588,7 +601,7 @@ public sealed class WindowBackdrop
             SetGlass(false);
             _window.TransparencyLevelHint = OpaqueLevels;
         }
-        Changed?.Invoke(this, EventArgs.Empty);
+        NotifyIfChanged();
     }
 
     private void OnActualLevelChanged()
@@ -597,7 +610,25 @@ public sealed class WindowBackdrop
             return;
         _refused = !IsFrost(_window.ActualTransparencyLevel);
         SetGlass(!_refused);
+        NotifyIfChanged();
+    }
+
+    // Compares with the state last reported, not with the state on entry: a platform that reports the new level
+    // synchronously, inside Apply, has already notified once.
+    private void NotifyIfChanged()
+    {
+        var state = (Availability, _preferred, _active);
+        if (state == _notified)
+            return;
+        _notified = state;
         Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void Stop()
+    {
+        _closed = true;
+        SetGlass(false);
+        _window.TransparencyLevelHint = OpaqueLevels;
     }
 
     private void SetGlass(bool on)

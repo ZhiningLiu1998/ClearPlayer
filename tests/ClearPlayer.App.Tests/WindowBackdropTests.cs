@@ -1,3 +1,4 @@
+using System.Reflection;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -85,6 +86,189 @@ public sealed class WindowBackdropTests
         AssertBlurIsNotRequested(session);
         session.Backdrop.Preferred = true;
         AssertOpaque(session);
+    }
+
+    [AvaloniaFact]
+    public void HidingTheWindowStopsTheEffectAndShowingItKeepsThePreference()
+    {
+        var settings = new MemorySettings(true);
+        using var session = new BackdropWindow(settings, new TestPolicy(BackdropAvailability.Available));
+        Assert.Contains(WindowTransparencyLevel.AcrylicBlur, session.Window.TransparencyLevelHint);
+
+        session.Window.Hide();
+        Dispatcher.UIThread.RunJobs();
+
+        AssertBlurIsNotRequested(session);
+        AssertOpaque(session);
+        Assert.True(session.Backdrop.Preferred);
+        Assert.Empty(settings.Writes);
+
+        session.Window.Show();
+        Dispatcher.UIThread.RunJobs();
+        Assert.Contains(WindowTransparencyLevel.AcrylicBlur, session.Window.TransparencyLevelHint);
+        Assert.True(session.Backdrop.Preferred);
+        Assert.Empty(settings.Writes);
+    }
+
+    [AvaloniaFact]
+    public void MinimizingAndRestoringKeepTheRequestedMaterialAndPreference()
+    {
+        var settings = new MemorySettings(true);
+        using var session = new BackdropWindow(settings, new TestPolicy(BackdropAvailability.Available));
+        ReportNativeBlur(session);
+        var hint = session.Window.TransparencyLevelHint;
+        var hintChanges = 0;
+        session.Window.PropertyChanged += (_, args) =>
+        {
+            if (args.Property == TopLevel.TransparencyLevelHintProperty)
+                hintChanges++;
+        };
+
+        session.Window.WindowState = WindowState.Minimized;
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.True(session.Backdrop.IsActive);
+        Assert.Same(hint, session.Window.TransparencyLevelHint);
+        Assert.True(session.Backdrop.Preferred);
+        Assert.Empty(settings.Writes);
+
+        session.Window.WindowState = WindowState.Normal;
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(session.Backdrop.IsActive);
+        Assert.Same(hint, session.Window.TransparencyLevelHint);
+        Assert.Contains(WindowTransparencyLevel.AcrylicBlur, session.Window.TransparencyLevelHint);
+        Assert.Equal(0, hintChanges);
+        Assert.True(session.Backdrop.Preferred);
+        Assert.Empty(settings.Writes);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(BackdropAvailability.HighContrast)]
+    [InlineData(BackdropAvailability.Available)]
+    public void UnchangedRefreshDoesNotNotifyOrWriteSettings(BackdropAvailability availability)
+    {
+        var settings = new MemorySettings(true);
+        using var session = new BackdropWindow(settings, new TestPolicy(availability));
+        var notifications = 0;
+        session.Backdrop.Changed += (_, _) => notifications++;
+
+        for (var i = 0; i < 10; i++)
+            session.Backdrop.Refresh();
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.Equal(0, notifications);
+        Assert.Empty(settings.Writes);
+        Assert.True(session.Backdrop.Preferred);
+    }
+
+    [AvaloniaFact]
+    public void ClosingTheWindowStopsTheEffectAndFurtherSystemReads()
+    {
+        var policy = new TestPolicy(BackdropAvailability.Available);
+        using var session = new BackdropWindow(null, policy);
+        ReportNativeBlur(session);
+        Assert.True(session.Backdrop.IsActive);
+        session.Window.Close();
+        Dispatcher.UIThread.RunJobs();
+        var reads = policy.ReadCount;
+        var notifications = 0;
+        session.Backdrop.Changed += (_, _) => notifications++;
+
+        session.Backdrop.Refresh();
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.Equal(reads, policy.ReadCount);
+        Assert.Equal(0, notifications);
+        AssertBlurIsNotRequested(session);
+        Assert.False(session.Backdrop.IsActive);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ASuspendedActiveEffectRestoresOpaqueSurfacesAndCanResume(bool hide)
+    {
+        var settings = new MemorySettings(true);
+        using var session = new BackdropWindow(settings, new TestPolicy(BackdropAvailability.Available));
+        ReportNativeBlur(session);
+        Assert.True(session.Backdrop.IsActive);
+        Assert.Contains(WindowBackdrop.GlassClass, session.Window.Classes);
+        Assert.Equal(0, Assert.IsAssignableFrom<ISolidColorBrush>(session.Window.Background).Color.A);
+
+        if (hide)
+            session.Window.Hide();
+        else
+            session.Window.WindowState = WindowState.FullScreen;
+        AssertOpaque(session);
+        AssertBlurIsNotRequested(session);
+
+        if (hide)
+            session.Window.Show();
+        else
+            session.Window.WindowState = WindowState.Normal;
+        Dispatcher.UIThread.RunJobs();
+        ReportNativeBlur(session);
+
+        Assert.True(session.Backdrop.IsActive);
+        Assert.True(session.Backdrop.Preferred);
+        Assert.Empty(settings.Writes);
+    }
+
+    [AvaloniaFact]
+    public void ASystemRestrictionRemovesAnActiveEffectAndRecoveryRespectsTheSavedChoice()
+    {
+        var settings = new MemorySettings(true);
+        var policy = new TestPolicy(BackdropAvailability.Available);
+        using var session = new BackdropWindow(settings, policy);
+        ReportNativeBlur(session);
+        Assert.True(session.Backdrop.IsActive);
+
+        policy.Availability = BackdropAvailability.EnergySaver;
+        session.Backdrop.Refresh();
+        AssertOpaque(session);
+        AssertBlurIsNotRequested(session);
+        Assert.False(session.Switch.IsEnabled);
+
+        policy.Availability = BackdropAvailability.Available;
+        session.Backdrop.Refresh();
+        ReportNativeBlur(session);
+        Assert.True(session.Backdrop.IsActive);
+        Assert.True(session.Switch.IsEnabled);
+        Assert.True(session.Switch.IsChecked);
+        Assert.Empty(settings.Writes);
+    }
+
+    [AvaloniaFact]
+    public void ASynchronousNativeResponseDoesNotNotifyTheSameStateTwice()
+    {
+        using var session = new BackdropWindow(new MemorySettings(false),
+            new TestPolicy(BackdropAvailability.Available));
+        var states = new List<(BackdropAvailability, bool, bool)>();
+        session.Backdrop.Changed += (_, _) =>
+            states.Add((session.Backdrop.Availability, session.Backdrop.Preferred, session.Backdrop.IsActive));
+        session.Window.PropertyChanged += (_, args) =>
+        {
+            if (args.Property == TopLevel.TransparencyLevelHintProperty
+                && session.Window.TransparencyLevelHint.Contains(WindowTransparencyLevel.AcrylicBlur))
+                ReportNativeBlur(session);
+        };
+
+        session.Backdrop.Preferred = true;
+
+        Assert.True(session.Backdrop.IsActive);
+        Assert.Single(states);
+        Assert.Equal((BackdropAvailability.Available, true, true), states[0]);
+    }
+
+    private static void ReportNativeBlur(BackdropWindow session)
+    {
+        // Exercise the controller's native-level callback; headless does not render a real backdrop.
+        // Avalonia 11.3.23 keeps that platform callback internal, so invoke its TopLevel handler.
+        var callback = typeof(TopLevel).GetMethod("HandleTransparencyLevelChanged",
+            BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.NotNull(callback);
+        callback.Invoke(session.Window, [WindowTransparencyLevel.AcrylicBlur]);
+        Dispatcher.UIThread.RunJobs();
     }
 
     [AvaloniaTheory]
@@ -189,7 +373,12 @@ public sealed class WindowBackdropTests
     private sealed class TestPolicy(BackdropAvailability availability) : IBackdropPolicy
     {
         public BackdropAvailability Availability { get; set; } = availability;
-        public BackdropAvailability Read(TopLevel topLevel) => Availability;
+        public int ReadCount { get; private set; }
+        public BackdropAvailability Read(TopLevel topLevel)
+        {
+            ReadCount++;
+            return Availability;
+        }
     }
 
     private sealed class BackdropWindow : IDisposable
