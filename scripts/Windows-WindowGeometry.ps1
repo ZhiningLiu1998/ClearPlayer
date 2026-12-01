@@ -825,6 +825,155 @@ function Get-AppCaptionHitAreas {
     }
 }
 
+function Compare-NativeHoverPixels {
+    param([int[]] $Rest, [int[]] $Reference, [int[]] $Actual)
+    if ($Rest.Count -eq 0 -or $Rest.Count -ne $Reference.Count -or $Rest.Count -ne $Actual.Count) {
+        throw 'Hover comparison requires three equally sized, nonempty pixel samples.'
+    }
+    $changed = 0
+    $matched = 0
+    for ($index = 0; $index -lt $Rest.Count; $index++) {
+        $referenceChange = 0
+        $actualDifference = 0
+        foreach ($shift in @(0, 8, 16)) {
+            $expected = ($Reference[$index] -shr $shift) -band 255
+            $referenceChange = [Math]::Max($referenceChange,
+                [Math]::Abs($expected - (($Rest[$index] -shr $shift) -band 255)))
+            $actualDifference = [Math]::Max($actualDifference,
+                [Math]::Abs($expected - (($Actual[$index] -shr $shift) -band 255)))
+        }
+        if ($referenceChange -gt 2) {
+            $changed++
+            if ($actualDifference -le 2) { $matched++ }
+        }
+    }
+    $minimumChanged = [Math]::Max(12, [int][Math]::Ceiling($Rest.Count * 0.05))
+    $agreement = if ($changed -gt 0) { $matched / [double]$changed } else { 0 }
+    [pscustomobject]@{
+        sampledPixels = $Rest.Count; changedPixels = $changed; matchingPixels = $matched
+        minimumChangedPixels = $minimumChanged; agreement = $agreement
+        passed = $changed -ge $minimumChanged -and $agreement -ge 0.98
+    }
+}
+
+function Read-NativeHoverPixels {
+    param([string] $ImagePath, $Bounds, $WindowBounds)
+    $bitmap = [Drawing.Bitmap]::new($ImagePath)
+    try {
+        $left = [int][Math]::Ceiling($Bounds.Left - $WindowBounds.Left) + 4
+        $top = [int][Math]::Ceiling($Bounds.Top - $WindowBounds.Top) + 4
+        $right = [int][Math]::Floor($Bounds.Right - $WindowBounds.Left) - 4
+        $bottom = [int][Math]::Floor($Bounds.Bottom - $WindowBounds.Top) - 4
+        if ($left -lt 0 -or $top -lt 0 -or $right -gt $bitmap.Width -or
+            $bottom -gt $bitmap.Height -or $right -le $left -or $bottom -le $top) {
+            throw "The hover sample lies outside its window capture: $ImagePath."
+        }
+        $pixels = [Collections.Generic.List[int]]::new()
+        for ($y = $top; $y -lt $bottom; $y++) {
+            for ($x = $left; $x -lt $right; $x++) {
+                $pixels.Add($bitmap.GetPixel($x, $y).ToArgb())
+            }
+        }
+        return ,$pixels.ToArray()
+    } finally {
+        $bitmap.Dispose()
+    }
+}
+
+function Test-NativeCaptionHoverTransitions {
+    param([Diagnostics.Process] $ApplicationProcess, [string] $EvidenceDirectory, [string] $Label)
+    $handle = $ApplicationProcess.MainWindowHandle
+    $root = [Windows.Automation.AutomationElement]::FromHandle($handle)
+    $geometry = [ClearWindowGeometryProbe]::Read($handle)
+    $restPoint = [ClearWindowGeometryProbe+Point]::new()
+    $restPoint.X = [int](($geometry.WindowBounds.Left + $geometry.WindowBounds.Right) / 2)
+    $restPoint.Y = [int](($geometry.WindowBounds.Top + $geometry.WindowBounds.Bottom) / 2)
+    $targets = [Collections.Generic.List[object]]::new()
+    if (-not $geometry.Maximized) {
+        $targets.Add(@{ id = 'WindowCloseButton'; control = (Get-AppCaptionControl $root 'WindowCloseButton') })
+    }
+    foreach ($id in @('PlaylistButton', 'OpenButton')) {
+        $condition = [Windows.Automation.PropertyCondition]::new(
+            [Windows.Automation.AutomationElement]::AutomationIdProperty, $id)
+        $control = $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $condition)
+        if ($null -ne $control -and -not $control.Current.IsOffscreen -and $control.Current.IsEnabled) {
+            $targets.Add(@{ id = $id; control = $control })
+            break
+        }
+    }
+    $record = [ordered]@{
+        status = 'running'
+        input = 'Real pointer moves from each non-client caption button onto a client control, then stays still.'
+        pixelRule = 'At least 5% (minimum 12) of the inset control pixels must change on hover; at least 98% must match the within-control hover reference within 2 RGB levels.'
+        cases = [Collections.Generic.List[object]]::new()
+    }
+    $directory = Join-Path $EvidenceDirectory "caption-hover-transitions/$Label"
+    New-Item -ItemType Directory -Force -Path $directory | Out-Null
+    try {
+        $expectedTargets = if ($geometry.Maximized) { 1 } else { 2 }
+        if ($targets.Count -ne $expectedTargets) { throw 'No visible toolbar control was found for the hover transition check.' }
+        foreach ($target in $targets) {
+            $bounds = $target.control.Current.BoundingRectangle
+            $point = [ClearWindowGeometryProbe+Point]::new()
+            $point.X = [int](($bounds.Left + $bounds.Right) / 2)
+            $point.Y = [int](($bounds.Top + $bounds.Bottom) / 2)
+            if ([ClearWindowGeometryProbe]::HitTest($handle, $point) -ne 1) {
+                throw "$($target.id) is not a client control at the test point."
+            }
+            $targetDirectory = Join-Path $directory $target.id
+            [ClearWindowGeometryProbe]::MovePointer($restPoint)
+            Start-Sleep -Milliseconds 250
+            Save-NativeWindowFrame $handle $targetDirectory 'rest'
+            $rest = Read-NativeHoverPixels (Join-Path $targetDirectory 'rest.png') $bounds $geometry.WindowBounds
+
+            # A second real move within the same control establishes the reference after any leave event.
+            $nearby = [ClearWindowGeometryProbe+Point]::new()
+            $nearby.X = $point.X + 2
+            $nearby.Y = $point.Y
+            [ClearWindowGeometryProbe]::MovePointer($nearby)
+            Start-Sleep -Milliseconds 150
+            [ClearWindowGeometryProbe]::MovePointer($point)
+            Start-Sleep -Milliseconds 250
+            Save-NativeWindowFrame $handle $targetDirectory 'reference'
+            $reference = Read-NativeHoverPixels (Join-Path $targetDirectory 'reference.png') $bounds $geometry.WindowBounds
+            foreach ($sourceId in @('WindowMaximizeButton', 'WindowMinimizeButton')) {
+                $sourceBounds = (Get-AppCaptionControl $root $sourceId).Current.BoundingRectangle
+                $source = [ClearWindowGeometryProbe+Point]::new()
+                $source.X = [int](($sourceBounds.Left + $sourceBounds.Right) / 2)
+                $source.Y = [int](($sourceBounds.Top + $sourceBounds.Bottom) / 2)
+                foreach ($attempt in 1..3) {
+                    $name = "$sourceId-$attempt"
+                    [ClearWindowGeometryProbe]::MovePointer($source)
+                    Start-Sleep -Milliseconds 180
+                    Save-NativeWindowFrame $handle $targetDirectory "$name-source"
+                    [ClearWindowGeometryProbe]::MovePointer($point)
+                    Start-Sleep -Milliseconds 250
+                    Save-NativeWindowFrame $handle $targetDirectory $name
+                    $actual = Read-NativeHoverPixels (Join-Path $targetDirectory "$name.png") $bounds $geometry.WindowBounds
+                    $comparison = Compare-NativeHoverPixels $rest $reference $actual
+                    $record.cases.Add(@{
+                        source = $sourceId; target = $target.id; attempt = $attempt
+                        from = $source; to = $point; pixels = $comparison
+                    })
+                }
+            }
+        }
+        $failures = @($record.cases | Where-Object { -not $_.pixels.passed })
+        if ($failures.Count -gt 0) {
+            $names = ($failures | ForEach-Object { "$($_.source) to $($_.target), attempt $($_.attempt)" }) -join '; '
+            throw "Hover highlight was absent or differed from its reference: $names."
+        }
+        $record.status = 'passed'
+    } catch {
+        $record.status = 'failed'
+        $record['error'] = $_.Exception.Message
+        throw
+    } finally {
+        $record | ConvertTo-Json -Depth 6 | Set-Content (Join-Path $directory 'result.json') -Encoding utf8
+        [ClearWindowGeometryProbe]::MovePointer($restPoint)
+    }
+}
+
 function Save-NativeCaptionStates {
     param(
         [Diagnostics.Process] $ApplicationProcess,
@@ -906,6 +1055,7 @@ function Save-NativeCaptionStates {
         }
         [ClearWindowGeometryProbe]::MovePointer($cancelTo)
     }
+    Test-NativeCaptionHoverTransitions $ApplicationProcess $EvidenceDirectory $Label
 }
 
 function Test-NativeCaptionActions {

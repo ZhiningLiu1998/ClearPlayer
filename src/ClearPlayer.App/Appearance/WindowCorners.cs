@@ -304,8 +304,8 @@ public static class WindowCorners
         {
             if (message == WindowPositionChangedMessage)
                 Place();
-            else if (message == MouseLeaveMessage)
-                KeepCaptionButtonHover();
+            else if (message is MouseLeaveMessage or NonClientMouseLeaveMessage)
+                KeepHover(message);
             else if (_strips is not null && message == HitTestMessage && RestoredAnswer(lParam) is { } code)
             {
                 handled = true;
@@ -314,20 +314,36 @@ public static class WindowCorners
             return IntPtr.Zero;
         }
 
-        // When the pointer moves from the client area straight onto Minimize, Maximize or a maximized Close (buttons
-        // Windows reports as non-client), Windows sends the button's WM_NCMOUSEMOVE first and the client area's
-        // WM_MOUSELEAVE after it. Avalonia 11.3 forwards the move to the button and then treats the leave as leaving
-        // the window, which clears the hover until the pointer moves again. Sending the same position again as the
-        // button's move, after Avalonia has handled the leave, restores the hover.
-        private void KeepCaptionButtonHover()
+        // When the pointer moves between the client area and Minimize, Maximize or a maximized Close (buttons Windows
+        // reports as non-client), Windows sends the new area's mouse move first and the old area's leave after it.
+        // Avalonia 11.3 treats either leave as leaving the window, which clears the hover the move has just set until
+        // the pointer moves again. Sending the same position again as the new area's move, after Avalonia has handled
+        // the leave, restores it: a client leave onto a caption button, a non-client leave onto the client area.
+        private void KeepHover(uint leave)
         {
             if (!IsWindowEnabled(_hwnd) || !GetCursorPos(out var cursor) || WindowFromPoint(cursor) != _hwnd)
                 return;
-            var position = (IntPtr)unchecked((int)(((uint)cursor.Y << 16) | ((uint)cursor.X & 0xFFFF)));
-            var code = SendMessageW(_hwnd, HitTestMessage, IntPtr.Zero, position);
-            if (code == HitMinButton || code == HitMaxButton || code == HitCloseButton)
-                PostMessageW(_hwnd, NonClientMouseMoveMessage, code, position);
+            var code = SendMessageW(_hwnd, HitTestMessage, IntPtr.Zero, Pack(cursor));
+            if (leave == MouseLeaveMessage && (code == HitMinButton || code == HitMaxButton || code == HitCloseButton))
+                PostMessageW(_hwnd, NonClientMouseMoveMessage, code, Pack(cursor));
+            else if (leave == NonClientMouseLeaveMessage && code == HitClient && ScreenToClient(_hwnd, ref cursor))
+                PostMessageW(_hwnd, MouseMoveMessage, MouseKeys(), Pack(cursor));
         }
+
+        private static IntPtr Pack(Point32 point) => unchecked((int)(((uint)point.Y << 16) | ((uint)point.X & 0xFFFF)));
+
+        // WM_MOUSEMOVE's MK_* flags from the current button and Shift/Ctrl state.
+        private static IntPtr MouseKeys()
+        {
+            int keys = 0;
+            foreach (var (key, flag) in s_mouseKeys)
+                if (GetKeyState(key) < 0)
+                    keys |= flag;
+            return keys;
+        }
+
+        private static readonly (int Key, int Flag)[] s_mouseKeys =
+            [(0x01, 0x01), (0x02, 0x02), (0x10, 0x04), (0x11, 0x08), (0x04, 0x10), (0x05, 0x20), (0x06, 0x40)];
 
         private int? RestoredAnswer(IntPtr lParam)
         {
@@ -481,6 +497,8 @@ public static class WindowCorners
     private const uint MouseActivateMessage = 0x0021;          // WM_MOUSEACTIVATE
     private const uint MouseLeaveMessage = 0x02A3;             // WM_MOUSELEAVE
     private const uint NonClientMouseMoveMessage = 0x00A0;     // WM_NCMOUSEMOVE
+    private const uint NonClientMouseLeaveMessage = 0x02A2;    // WM_NCMOUSELEAVE
+    private const uint MouseMoveMessage = 0x0200;              // WM_MOUSEMOVE
     private const uint NonClientLeftButtonDownMessage = 0x00A1;        // WM_NCLBUTTONDOWN
     private const uint NonClientLeftButtonDoubleClickMessage = 0x00A3; // WM_NCLBUTTONDBLCLK
     private const uint PopupStyle = 0x80000000;                // WS_POPUP
@@ -539,6 +557,13 @@ public static class WindowCorners
 
     [DllImport("user32.dll")]
     private static extern IntPtr WindowFromPoint(Point32 point);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool ScreenToClient(IntPtr hwnd, ref Point32 point);
+
+    [DllImport("user32.dll")]
+    private static extern short GetKeyState(int virtualKey);
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
