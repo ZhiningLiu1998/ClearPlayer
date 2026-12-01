@@ -115,8 +115,9 @@ function Invoke-BackdropPlayerJourney {
         }
     }
     foreach ($size in @(@(780, 500), @(600, 380), @(620, 380), @(640, 380), @(480, 320))) {
-        Set-DesignWindowSize $size[0] $size[1]
-        Save-DesignLayout "glass-size-$($size[0])" -RequireUtilityGap:($size[0] -ge 600)
+        Set-DesignWindowSize $size[0] $size[1] -Minimum:($size[0] -eq 480)
+        $sizeName = if ($size[0] -eq 480) { 'glass-size-minimum' } else { "glass-size-$($size[0])" }
+        Save-DesignLayout $sizeName -RequireUtilityGap
     }
     Set-DesignWindowSize 980 640
     if ($available) {

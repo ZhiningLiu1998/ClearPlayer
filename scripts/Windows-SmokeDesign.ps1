@@ -98,7 +98,7 @@ function Restore-DesignDisplay {
 }
 
 function Set-DesignWindowSize {
-    param([int] $Width, [int] $Height)
+    param([int] $Width, [int] $Height, [switch] $Minimum)
     $outer = [ClearPlayerSmokeWindow+Rect]::new()
     $client = [ClearPlayerSmokeWindow+Rect]::new()
     if (-not [ClearPlayerSmokeWindow]::GetWindowRect($process.MainWindowHandle, [ref] $outer) -or
@@ -107,15 +107,51 @@ function Set-DesignWindowSize {
     }
     $frameWidth = $outer.Right - $outer.Left - $client.Right
     $frameHeight = $outer.Bottom - $outer.Top - $client.Bottom
+    $expectedWidth = $Width
+    $expectedHeight = $Height
+    $systemFrame = $null
+    if ($Minimum) {
+        Initialize-WindowGeometryProbe
+        $systemFrame = ([ClearWindowGeometryProbe]::Read($process.MainWindowHandle)).SystemFrame
+        # Avalonia 11.3.23 adds the native frame to its minimum tracking size even with an extended client area.
+        $expectedWidth += [Math]::Max(0, $systemFrame.Right - $systemFrame.Left - $frameWidth)
+        $expectedHeight += [Math]::Max(0, $systemFrame.Bottom - $systemFrame.Top - $frameHeight)
+    }
     if (-not [ClearPlayerSmokeWindow]::SetWindowPos(
         $process.MainWindowHandle, [IntPtr]::Zero, 24, 24,
         ($Width + $frameWidth), ($Height + $frameHeight), 0x0004)) {
         throw 'Cannot resize the application for design review.'
     }
-    Wait-For -Description "a $Width by $Height client area" -Condition {
+    $sizeRecord = [ordered]@{
+        requestedClient = @{ width = $Width; height = $Height }
+        minimum = [bool] $Minimum
+        measuredNonClient = @{ width = $frameWidth; height = $frameHeight }
+        systemFrame = $systemFrame
+        expectedClient = @{ width = $expectedWidth; height = $expectedHeight }
+        status = 'running'
+    }
+    try {
+        Wait-For -Description "a $expectedWidth by $expectedHeight client area (requested $Width by $Height)" -Condition {
+            $current = [ClearPlayerSmokeWindow+Rect]::new()
+            [ClearPlayerSmokeWindow]::GetClientRect($process.MainWindowHandle, [ref] $current) -and
+                $current.Right -eq $expectedWidth -and $current.Bottom -eq $expectedHeight
+        }
+        $sizeRecord.status = 'passed'
+    } catch {
+        $sizeRecord.status = 'failed'
+        $sizeRecord['error'] = $_.Exception.Message
+        throw
+    } finally {
         $current = [ClearPlayerSmokeWindow+Rect]::new()
-        [ClearPlayerSmokeWindow]::GetClientRect($process.MainWindowHandle, [ref] $current) -and
-            [Math]::Abs($current.Right - $Width) -le 1 -and [Math]::Abs($current.Bottom - $Height) -le 1
+        if ([ClearPlayerSmokeWindow]::GetClientRect($process.MainWindowHandle, [ref] $current)) {
+            $sizeRecord['actualClient'] = @{ width = $current.Right; height = $current.Bottom }
+        }
+        if (-not (Get-Variable -Name designSizeRequests -Scope Script -ErrorAction SilentlyContinue)) {
+            $script:designSizeRequests = [Collections.Generic.List[object]]::new()
+        }
+        $script:designSizeRequests.Add($sizeRecord)
+        $script:designSizeRequests | ConvertTo-Json -Depth 6 |
+            Set-Content (Join-Path $EvidenceDirectory 'window-size-requests.json') -Encoding utf8
     }
     Start-Sleep -Milliseconds 250
 }
@@ -174,7 +210,8 @@ function Save-DesignLayout {
     $record | ConvertTo-Json -Depth 5 | Set-Content "$EvidenceDirectory/$Name-layout.json"
     Save-WindowImage $Name | Out-Null
     if ($offset -gt 1.01) { throw "Playback is $offset pixels away from the window center in $Name." }
-    if ($RequireUtilityGap -and ($null -eq $utilityGap -or $utilityGap -lt 7.99)) {
+    if (($null -ne $utilityGap -and $utilityGap -lt 7.99) -or
+        ($RequireUtilityGap -and $null -eq $utilityGap)) {
         throw "The playback and utility groups are only $utilityGap pixels apart in $Name."
     }
     $previous = @($controls | Where-Object id -eq 'PreviousButton')
@@ -464,11 +501,15 @@ function Invoke-DesignReviewJourney {
     Click-AppControl 'PlaylistButton'
     Save-DesignLayout 'design-07b-medium-playlist'
     Click-AppControl 'PlaylistButton'
-    Set-DesignWindowSize 480 320
+    Set-DesignWindowSize 480 320 -Minimum
     Save-DesignLayout 'design-08-small'
     Click-AppControl 'PlaylistButton'
     Save-DesignLayout 'design-08b-small-playlist'
     Click-AppControl 'PlaylistButton'
+    $beforeMini = [ClearPlayerSmokeWindow+Rect]::new()
+    if (-not [ClearPlayerSmokeWindow]::GetClientRect($process.MainWindowHandle, [ref] $beforeMini)) {
+        throw 'Cannot measure the client area before entering mini mode.'
+    }
     Click-AppControl 'CompactButton'
     Wait-For -Description 'the default mini player client size' -Condition {
         $current = [ClearPlayerSmokeWindow+Rect]::new()
@@ -477,13 +518,13 @@ function Invoke-DesignReviewJourney {
     }
     Start-Sleep -Milliseconds 250
     Save-DesignLayout 'design-09-mini-default'
-    Set-DesignWindowSize 320 200
+    Set-DesignWindowSize 320 200 -Minimum
     Save-DesignLayout 'design-09-mini'
     Send-ApplicationKey -VirtualKey 0x54 -Name T
     Wait-For -Description 'the normal client size after leaving mini mode' -Condition {
         $current = [ClearPlayerSmokeWindow+Rect]::new()
         [ClearPlayerSmokeWindow]::GetClientRect($process.MainWindowHandle, [ref] $current) -and
-            $current.Right -eq 480 -and $current.Bottom -eq 320
+            $current.Right -eq $beforeMini.Right -and $current.Bottom -eq $beforeMini.Bottom
     }
     Set-DesignWindowSize 1040 640
     Save-DesignPlaylistScrollbars -MediaPath $media
