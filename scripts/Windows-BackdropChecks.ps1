@@ -211,7 +211,7 @@ function Assert-BackdropOpaqueSurface {
             $inset = [int](24 * $Dpi / 96)
             $edgeInset = [int](4 * $Dpi / 96)
             $y = if ($Edge -eq 'top') { $edgeInset } else { $image.Height - $edgeInset - 1 }
-            foreach ($x in @($inset, [int]($image.Width / 2), $image.Width - $inset - 1)) {
+            foreach ($x in @($inset, [int]($image.Width / 2), ($image.Width - $inset - 1))) {
                 # These small patches are inside the chrome padding, away from controls and rounded corners.
                 for ($dy = 0; $dy -lt 3; $dy++) {
                     for ($dx = 0; $dx -lt 3; $dx++) {
