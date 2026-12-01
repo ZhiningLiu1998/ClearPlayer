@@ -295,6 +295,7 @@ function Close-ApplicationCleanly {
 . (Join-Path $PSScriptRoot 'Windows-SmokeDesign.ps1')
 . (Join-Path $PSScriptRoot 'Windows-BackdropChecks.ps1')
 . (Join-Path $PSScriptRoot 'Windows-SmokeBackdrop.ps1')
+. (Join-Path $PSScriptRoot 'Windows-BackdropState.ps1')
 
 $temporary = Join-Path ([IO.Path]::GetTempPath()) "ClearPlayer-smoke-$([Guid]::NewGuid().ToString('N'))"
 $process = $null
@@ -371,6 +372,12 @@ try {
     if ($Scenario -eq 'frosted-glass') {
         Invoke-BackdropPlayerJourney
         Close-ApplicationCleanly
+        $originalBackdrop = Get-Content "$EvidenceDirectory/backdrop/backdrop.json" -Raw | ConvertFrom-Json
+        $result.reportedBackdropState = Invoke-BackdropStateProbe `
+            -ApplicationDirectory $configs[0].Directory.FullName -ApplicationName ClearPlayer `
+            -EvidenceDirectory "$EvidenceDirectory/reported-backdrop-state" `
+            -ExpectedPackageCommit $ExpectedPackageCommit -OriginalWindowEnvironment $originalBackdrop.windowEnvironment `
+            -ExpectOpaque:($result.frostedGlass.status -eq 'unsupported')
         $result.passed = $true
         return
     }

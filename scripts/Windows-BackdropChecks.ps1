@@ -68,6 +68,15 @@ function Test-BackdropAvailable {
     return $null -ne $toggle -and -not $toggle.Current.IsOffscreen -and $toggle.Current.IsEnabled
 }
 
+function Assert-BackdropSwitchAbsent {
+    param($AutomationRoot)
+    $backdropId = New-Object Windows.Automation.PropertyCondition (
+        [Windows.Automation.AutomationElement]::AutomationIdProperty, 'FrostedGlassButton')
+    if ($null -ne $AutomationRoot.FindFirst([Windows.Automation.TreeScope]::Descendants, $backdropId)) {
+        throw 'UI Automation still exposes FrostedGlassButton on an unsupported renderer.'
+    }
+}
+
 function Set-BackdropToggle {
     param($AutomationRoot, [bool] $Enabled)
     $toggle = Get-BackdropToggle $AutomationRoot
@@ -187,6 +196,59 @@ function Compare-BackdropClients {
     }
 }
 
+function Assert-BackdropOpaqueSurface {
+    param(
+        [string] $EvidenceDirectory,
+        [string] $ExpectedColor,
+        [ValidateSet('top', 'bottom')][string] $Edge,
+        [double] $Dpi
+    )
+    $samples = @()
+    $matches = $true
+    foreach ($name in @('off-a-client.png', 'off-b-client.png')) {
+        $image = [Drawing.Bitmap]::FromFile((Join-Path $EvidenceDirectory $name))
+        try {
+            $inset = [int](24 * $Dpi / 96)
+            $edgeInset = [int](4 * $Dpi / 96)
+            $y = if ($Edge -eq 'top') { $edgeInset } else { $image.Height - $edgeInset - 1 }
+            foreach ($x in @($inset, [int]($image.Width / 2), $image.Width - $inset - 1)) {
+                # These small patches are inside the chrome padding, away from controls and rounded corners.
+                for ($dy = 0; $dy -lt 3; $dy++) {
+                    for ($dx = 0; $dx -lt 3; $dx++) {
+                        $pixel = $image.GetPixel($x + $dx, $y + $dy)
+                        $color = '#{0:X2}{1:X2}{2:X2}' -f $pixel.R, $pixel.G, $pixel.B
+                        if ($color -ne $ExpectedColor) { $matches = $false }
+                        $samples += @{ image = $name; x = $x + $dx; y = $y + $dy; color = $color }
+                    }
+                }
+            }
+        } finally {
+            $image.Dispose()
+        }
+    }
+    $record = [ordered]@{ expectedColor = $ExpectedColor; exactMatch = $matches; samples = $samples }
+    $record | ConvertTo-Json -Depth 5 |
+        Set-Content (Join-Path $EvidenceDirectory 'opaque-surface.json') -Encoding utf8
+    if (-not $matches) { throw "The original exe chrome is not the opaque design color $ExpectedColor." }
+    return $record
+}
+
+function Get-BackdropWindowEnvironment {
+    param([Diagnostics.Process] $ApplicationProcess)
+    $rectangle = New-Object ClearBackdropFixture+Rect
+    if (-not [ClearBackdropFixture]::GetWindowRect($ApplicationProcess.MainWindowHandle, [ref]$rectangle)) {
+        throw 'Cannot locate the original application window.'
+    }
+    [pscustomobject]@{
+        machineName = [Environment]::MachineName
+        sessionId = $ApplicationProcess.SessionId
+        monitorHandle = '0x' + [ClearBackdropFixture]::MonitorFromWindow(
+            $ApplicationProcess.MainWindowHandle, 2).ToInt64().ToString('X')
+        x = $rectangle.Left
+        y = $rectangle.Top
+    }
+}
+
 function Measure-BackdropProcessActivity {
     param(
         [Diagnostics.Process] $ApplicationProcess,
@@ -289,6 +351,7 @@ function Invoke-BackdropComparison {
         workload = $Workload
         osVersion = [Environment]::OSVersion.Version.ToString()
         processId = $ApplicationProcess.Id
+        windowEnvironment = Get-BackdropWindowEnvironment $ApplicationProcess
         dpi = [ClearBackdropFixture]::GetDpiForWindow($ApplicationProcess.MainWindowHandle)
         nativeBackdropAvailable = [bool](& $CanEnable)
         behindWindowContent = 'test-owned native GDI window; two static patterns'

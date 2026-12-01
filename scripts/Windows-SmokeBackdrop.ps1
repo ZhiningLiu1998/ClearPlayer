@@ -67,6 +67,9 @@ function Invoke-BackdropPlayerJourney {
         Restart-BackdropPlayer 'saved-on'
         if (-not (Get-BackdropToggleState $window)) { throw 'The saved on preference was lost at startup.' }
     } else {
+        Assert-BackdropSwitchAbsent $window
+        $result.frostedGlass.opaqueSurface = Assert-BackdropOpaqueSurface `
+            -EvidenceDirectory "$EvidenceDirectory/backdrop" -ExpectedColor '#141416' -Edge bottom -Dpi $observed.dpi
         $result.frostedGlass.limitation = 'Native blur and its on/off performance remain unverified on this desktop.'
         foreach ($preferred in @($false, $true)) {
             Restart-BackdropPlayer "fallback-saved-$preferred" -SavedPreference $preferred

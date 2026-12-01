@@ -152,11 +152,15 @@ capture and no animation; dialogs stay opaque.
 - Without frost the window is exactly the opaque design. That covers the switch turned off, full
   screen, high contrast, Windows transparency effects turned off or macOS Reduce transparency turned
   on, energy saver or Low Power Mode, a remote session, Windows 10, and any platform that does not
-  report a blur. On Windows it also covers rendering without a hardware graphics adapter: when DXGI
-  lists only software adapters or the Microsoft Basic Render Driver, Avalonia still reports acrylic
-  but nothing behind the window shows, and when the adapter list cannot be read the capability is
-  unknown; both keep the frost off. The list is read once per process. A hardware adapter only
-  allows the request; it does not guarantee that the frost is visible or how much it costs. Turning it off
+  report a blur. On Windows it also covers a window shown by a software adapter. The adapter that
+  drives the window's monitor decides, so a hardware GPU without outputs does not count, and the
+  Microsoft Basic Render Driver (`0x1414:0x8C`) counts as software whatever its flags; there
+  Avalonia still reports acrylic, but nothing behind the window shows. When the adapters cannot be
+  read, or none drives the monitor, the capability is unknown and the frost stays off as well. The
+  adapters and their monitors are read once per process: moving the window to a monitor of another
+  adapter applies at the next activation, and a newly connected monitor or adapter after a restart.
+  A hardware adapter only allows the request; it does not guarantee that the frost is visible or how
+  much it costs. Turning it off
   removes the native effect (`Transparent` on Windows, `None` on macOS), and the fallback background
   is the theme surface, never white.
 - The switch is one `ToggleButton.icon` named `FrostedGlassButton` with `IconFrostedGlass`;

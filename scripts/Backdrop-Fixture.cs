@@ -86,6 +86,8 @@ public static class ClearBackdropFixture
     [DllImport("user32.dll")]
     public static extern uint GetDpiForWindow(IntPtr window);
     [DllImport("user32.dll")]
+    public static extern IntPtr MonitorFromWindow(IntPtr window, int flags);
+    [DllImport("user32.dll")]
     private static extern int GetSystemMetrics(int index);
     [DllImport("dwmapi.dll")]
     private static extern int DwmIsCompositionEnabled([MarshalAs(UnmanagedType.Bool)] out bool enabled);
