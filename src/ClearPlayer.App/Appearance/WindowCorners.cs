@@ -4,6 +4,7 @@ using System.Runtime.Versioning;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Platform;
 using Avalonia.Controls.Chrome;
 using Avalonia.Media.Imaging;
@@ -128,6 +129,8 @@ public static class WindowCorners
 
         var outline = new Outline(window);
         s_outlines.Add(window, outline);
+        if (OperatingSystem.IsWindows())
+            WindowMenuKey.Attach(window);
         if (mode == WindowCornerMode.SystemRounding)
             outline.RequestSystemRounding();
         else if (mode == WindowCornerMode.AppFrame)
@@ -140,6 +143,9 @@ public static class WindowCorners
 
         /// <summary>The app frame's border, whose hairline is the visible edge.</summary>
         public Border? Frame { get; private set; }
+
+        /// <summary>The template's root, whose margin keeps a maximized frame on screen.</summary>
+        public Panel? Root { get; private set; }
 
         public void RequestSystemRounding()
         {
@@ -161,6 +167,7 @@ public static class WindowCorners
             window.TemplateApplied += (_, e) =>
             {
                 Frame = e.NameScope.Find<Border>("PART_Frame");
+                Root = e.NameScope.Find<Panel>("PART_Root");
                 e.NameScope.Find<CaptionButtons>("PART_CaptionButtons")?.Attach(window);
                 if (e.NameScope.Find<Image>("PART_Icon") is { } icon)
                 {
@@ -173,7 +180,7 @@ public static class WindowCorners
             {
                 KeepCloseCommand();
                 if (OperatingSystem.IsWindows())
-                    ResizeEdges.Attach(window);
+                    ResizeEdges.Attach(window, this);
             };
             window.PropertyChanged += (_, e) =>
             {
@@ -207,6 +214,32 @@ public static class WindowCorners
         });
     }
 
+    // Alt+Space opens the window menu. Avalonia 11.3 drops every keyboard SC_KEYMENU, Alt+Space's included; this passes
+    // it to DefWindowProc, and keeps the focused control from also taking the key. Tied to Avalonia 11.3: upstream lets
+    // ' ' through itself but skips WM_SYSCHAR after a handled WM_SYSKEYDOWN, so after such an upgrade the tunnel
+    // handler below would stop the menu. Then remove the hook, recheck the handler and the native Alt+Space check.
+    [SupportedOSPlatform("windows")]
+    private static class WindowMenuKey
+    {
+        public static void Attach(Window window)
+        {
+            Win32Properties.CustomWndProcHookCallback hook = (IntPtr hwnd, uint message, IntPtr wParam, IntPtr lParam, ref bool handled) =>
+            {
+                if (message != SystemCommandMessage || (wParam.ToInt64() & 0xFFF0) != KeyMenuCommand || lParam.ToInt64() != ' ')
+                    return IntPtr.Zero;
+                handled = true;
+                return DefWindowProcW(hwnd, message, wParam, lParam);
+            };
+            Win32Properties.AddWndProcHookCallback(window, hook);
+            window.Closed += (_, _) => Win32Properties.RemoveWndProcHookCallback(window, hook);
+            window.AddHandler(InputElement.KeyDownEvent, (_, e) =>
+            {
+                if (e.Key == Key.Space && e.KeyModifiers == KeyModifiers.Alt)
+                    e.Handled = true;
+            }, RoutingStrategies.Tunnel);
+        }
+    }
+
     // Native windows resize from invisible borders outside the visible frame. The app frame fills the window, so
     // Avalonia's left, right and bottom resize zones would lie over the content: they answer as the content does
     // (HitTestRestoredFrame), and three transparent strips owned by the window resize it from outside. The window
@@ -220,20 +253,35 @@ public static class WindowCorners
         private static bool s_classRegistered;
         private readonly Window _window;
         private readonly IntPtr _hwnd;
-        private readonly IntPtr[] _strips;
+        private readonly IntPtr[]? _strips;
+        private readonly Outline _outline;
 
-        private ResizeEdges(Window window, IntPtr hwnd, IntPtr[] strips)
+        private ResizeEdges(Window window, IntPtr hwnd, IntPtr[]? strips, Outline outline)
         {
             _window = window;
             _hwnd = hwnd;
             _strips = strips;
+            _outline = outline;
         }
 
-        public static void Attach(Window window)
+        public static void Attach(Window window, Outline outline)
         {
-            if (window.TryGetPlatformHandle() is not { HandleDescriptor: "HWND", Handle: var hwnd } || hwnd == IntPtr.Zero
-                || !RegisterClass())
+            if (window.TryGetPlatformHandle() is not { HandleDescriptor: "HWND", Handle: var hwnd } || hwnd == IntPtr.Zero)
                 return;
+            var edges = new ResizeEdges(window, hwnd, CreateStrips(hwnd), outline);
+            // Added when the window opens, after WindowBackdrop's hook: of several hooks, Avalonia uses the last
+            // one's return value.
+            Win32Properties.CustomWndProcHookCallback hook = edges.OwnerHook;
+            Win32Properties.AddWndProcHookCallback(window, hook);
+            window.Closed += (_, _) => Win32Properties.RemoveWndProcHookCallback(window, hook);
+            edges.Place();
+        }
+
+        // Null when the class or a strip cannot be created; Avalonia's own resize zones then stay.
+        private static IntPtr[]? CreateStrips(IntPtr hwnd)
+        {
+            if (!RegisterClass())
+                return null;
             var instance = GetModuleHandleW(null);
             var strips = new IntPtr[3];
             for (int edge = 0; edge < strips.Length; edge++)
@@ -243,32 +291,42 @@ public static class WindowCorners
                     PopupStyle, 0, 0, 0, 0, hwnd, IntPtr.Zero, instance, IntPtr.Zero);
                 if (strips[edge] == IntPtr.Zero)
                 {
-                    // Without the strips, Avalonia's own resize zones stay.
                     foreach (var created in strips.Where(s => s != IntPtr.Zero))
                         DestroyWindow(created);
-                    return;
+                    return null;
                 }
                 SetWindowLongW(strips[edge], UserDataIndex, edge);
             }
-            var edges = new ResizeEdges(window, hwnd, strips);
-            // Added when the window opens, after WindowBackdrop's hook: of several hooks, Avalonia uses the last
-            // one's return value.
-            Win32Properties.CustomWndProcHookCallback hook = edges.OwnerHook;
-            Win32Properties.AddWndProcHookCallback(window, hook);
-            window.Closed += (_, _) => Win32Properties.RemoveWndProcHookCallback(window, hook);
-            edges.Place();
+            return strips;
         }
 
         private IntPtr OwnerHook(IntPtr hwnd, uint message, IntPtr wParam, IntPtr lParam, ref bool handled)
         {
             if (message == WindowPositionChangedMessage)
                 Place();
-            else if (message == HitTestMessage && RestoredAnswer(lParam) is { } code)
+            else if (message == MouseLeaveMessage)
+                KeepCaptionButtonHover();
+            else if (_strips is not null && message == HitTestMessage && RestoredAnswer(lParam) is { } code)
             {
                 handled = true;
                 return code;
             }
             return IntPtr.Zero;
+        }
+
+        // When the pointer moves from the client area straight onto Minimize, Maximize or a maximized Close (buttons
+        // Windows reports as non-client), Windows sends the button's WM_NCMOUSEMOVE first and the client area's
+        // WM_MOUSELEAVE after it. Avalonia 11.3 forwards the move to the button and then treats the leave as leaving
+        // the window, which clears the hover until the pointer moves again. Sending the same position again as the
+        // button's move, after Avalonia has handled the leave, restores the hover.
+        private void KeepCaptionButtonHover()
+        {
+            if (!IsWindowEnabled(_hwnd) || !GetCursorPos(out var cursor) || WindowFromPoint(cursor) != _hwnd)
+                return;
+            var position = (IntPtr)unchecked((int)(((uint)cursor.Y << 16) | ((uint)cursor.X & 0xFFFF)));
+            var code = SendMessageW(_hwnd, HitTestMessage, IntPtr.Zero, position);
+            if (code == HitMinButton || code == HitMaxButton || code == HitCloseButton)
+                PostMessageW(_hwnd, NonClientMouseMoveMessage, code, position);
         }
 
         private int? RestoredAnswer(IntPtr lParam)
@@ -291,7 +349,15 @@ public static class WindowCorners
         {
             uint style = unchecked((uint)GetWindowLongW(_hwnd, StyleIndex));
             int t = FrameWidth(_hwnd, sides: true);
-            if (!IsWindowVisible(_hwnd) || IsIconic(_hwnd) || IsZoomed(_hwnd) || (style & ThickFrame) == 0 || t <= 0
+            bool maximized = IsZoomed(_hwnd) && (style & ThickFrame) != 0;
+            // Maximized, Windows hangs the window off screen by the full frame on every side, which this width is.
+            // Avalonia's OffScreenMargin uses the frame without caption, 1 px less, which left the frame's outer
+            // pixels off screen and under the taskbar. Restored and full screen: none.
+            if (_outline.Root is { } root)
+                root.Margin = maximized && t > 0 ? new Thickness(t / _window.RenderScaling) : default;
+            if (_strips is null)
+                return;
+            if (!IsWindowVisible(_hwnd) || IsIconic(_hwnd) || maximized || (style & ThickFrame) == 0 || t <= 0
                 || !GetWindowRect(_hwnd, out var r))
             {
                 foreach (var strip in _strips)
@@ -397,13 +463,24 @@ public static class WindowCorners
         public int Left, Top, Right, Bottom;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Point32
+    {
+        public int X, Y;
+    }
+
     private const int HitClient = 1;                           // HTCLIENT
     private static readonly IntPtr HitNowhere = 0, HitLeft = 10, HitRight = 11, HitTopLeft = 13, HitTopRight = 14,
         HitBottom = 15, HitBottomLeft = 16, HitBottomRight = 17; // HTNOWHERE … HTBOTTOMRIGHT
+    private static readonly IntPtr HitMinButton = 8, HitMaxButton = 9, HitCloseButton = 20; // HTMINBUTTON, HTMAXBUTTON, HTCLOSE
     private static readonly IntPtr NoActivateAnswer = 3;       // MA_NOACTIVATE
     private const uint HitTestMessage = 0x0084;                // WM_NCHITTEST
+    private const uint SystemCommandMessage = 0x0112;          // WM_SYSCOMMAND
+    private const long KeyMenuCommand = 0xF100;                // SC_KEYMENU
     private const uint WindowPositionChangedMessage = 0x0047;  // WM_WINDOWPOSCHANGED
     private const uint MouseActivateMessage = 0x0021;          // WM_MOUSEACTIVATE
+    private const uint MouseLeaveMessage = 0x02A3;             // WM_MOUSELEAVE
+    private const uint NonClientMouseMoveMessage = 0x00A0;     // WM_NCMOUSEMOVE
     private const uint NonClientLeftButtonDownMessage = 0x00A1;        // WM_NCLBUTTONDOWN
     private const uint NonClientLeftButtonDoubleClickMessage = 0x00A3; // WM_NCLBUTTONDBLCLK
     private const uint PopupStyle = 0x80000000;                // WS_POPUP
@@ -451,6 +528,17 @@ public static class WindowCorners
 
     [DllImport("user32.dll")]
     private static extern IntPtr SendMessageW(IntPtr hwnd, uint message, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool PostMessageW(IntPtr hwnd, uint message, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetCursorPos(out Point32 point);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr WindowFromPoint(Point32 point);
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]

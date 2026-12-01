@@ -236,7 +236,7 @@
   <Style Selector=":is(Window).appFrame">
     <Setter Property="Template">
       <ControlTemplate>
-        <Panel Margin="{TemplateBinding OffScreenMargin}">
+        <Panel Name="PART_Root" Margin="{TemplateBinding OffScreenMargin}">
           <Border Name="PART_Frame" Background="{TemplateBinding Background}" BorderThickness="1"
                   BorderBrush="{DynamicResource ElevatedBorderBrush}" CornerRadius="8" ClipToBounds="True">
             <VisualLayerManager>

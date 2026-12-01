@@ -291,6 +291,7 @@ function Invoke-DesignReviewJourney {
     $result.designReview = [ordered]@{
         status = 'running'
         states = [Collections.Generic.List[object]]::new()
+        nativeWindowFailures = [Collections.Generic.List[object]]::new()
         visualVerdict = 'Independent review of the captured images is required.'
     }
     if ($ReuseDisplay) { $result.designReview.display = $existingDisplay }
@@ -298,16 +299,22 @@ function Invoke-DesignReviewJourney {
     Focus-Application
     Set-DesignWindowSize 1040 640
     Save-DesignLayout 'design-01-empty'
-    $result.designReview.windowStates = Test-WindowStateTransitions `
-        -ApplicationProcess $process -EvidenceDirectory $EvidenceDirectory `
-        -CaptureWindow { param($name) Save-DesignLayout $name }
+    $result.designReview.windowStates = Invoke-NativeWindowCheck -Name windowStates `
+        -ApplicationProcess $process -Failures $result.designReview.nativeWindowFailures -Operation {
+            Test-WindowStateTransitions -ApplicationProcess $process -EvidenceDirectory $EvidenceDirectory `
+                -CaptureWindow { param($name) Save-DesignLayout $name }
+        }
     Focus-Application
-    $result.designReview.windowKeyboard = Test-NativeWindowKeyboard `
-        -ApplicationProcess $process -EvidenceDirectory $EvidenceDirectory `
-        -CaptureWindow { param($name) Save-DesignLayout $name }
-    $result.designReview.captionActions = Test-NativeCaptionActions `
-        -ApplicationProcess $process -EvidenceDirectory $EvidenceDirectory `
-        -CaptureWindow { param($name) Save-DesignLayout $name }
+    $result.designReview.windowKeyboard = Invoke-NativeWindowCheck -Name windowKeyboard `
+        -ApplicationProcess $process -Failures $result.designReview.nativeWindowFailures -Operation {
+            Test-NativeWindowKeyboard -ApplicationProcess $process -EvidenceDirectory $EvidenceDirectory `
+                -CaptureWindow { param($name) Save-DesignLayout $name }
+        }
+    $result.designReview.captionActions = Invoke-NativeWindowCheck -Name captionActions `
+        -ApplicationProcess $process -Failures $result.designReview.nativeWindowFailures -Operation {
+            Test-NativeCaptionActions -ApplicationProcess $process -EvidenceDirectory $EvidenceDirectory `
+                -CaptureWindow { param($name) Save-DesignLayout $name }
+        }
     $playlistToggle = Find-VisibleAppControl 'PlaylistButton'
     if ($null -ne $playlistToggle -and $playlistToggle.Current.IsEnabled) {
         Click-AppControl 'PlaylistButton'
@@ -342,9 +349,11 @@ function Invoke-DesignReviewJourney {
     Move-PointerInVideo -Horizontal 0.15 -Vertical 0.2
     Save-DesignLayout 'design-02-playback'
     # Exercise all resize areas with the real VLC child window present, including both video edges.
-    $result.designReview.windowDragging = Test-NativeWindowDragging `
-        -ApplicationProcess $process -EvidenceDirectory $EvidenceDirectory `
-        -CaptureWindow { param($name) Save-DesignLayout $name }
+    $result.designReview.windowDragging = Invoke-NativeWindowCheck -Name windowDragging `
+        -ApplicationProcess $process -Failures $result.designReview.nativeWindowFailures -Operation {
+            Test-NativeWindowDragging -ApplicationProcess $process -EvidenceDirectory $EvidenceDirectory `
+                -CaptureWindow { param($name) Save-DesignLayout $name }
+        }
     $playBounds = (Find-VisibleAppControl 'PlayPauseButton').Current.BoundingRectangle
     if (-not [ClearPlayerSmokeWindow]::SetCursorPos(
         [int]($playBounds.X + $playBounds.Width / 2), [int]($playBounds.Y + $playBounds.Height / 2))) {
@@ -524,6 +533,8 @@ function Invoke-DesignReviewJourney {
     }
     Save-DesignLayout 'design-11-error'
     Click-AppControl 'MessageCloseButton'
+    if ($result.designReview.nativeWindowFailures.Count -ne 0) { $result.designReview.status = 'failed' }
+    Assert-NativeWindowChecks $result.designReview.nativeWindowFailures
     $result.designReview.status = 'passed'
     $result.checks.Add('Playback stays centered and visible controls do not overlap at normal, medium, small, mini and full-screen sizes, including the playlist.')
     $result.checks.Add('Real Windows screenshots capture the empty state, film playback, playlist, menus, keyboard shortcuts, hover, keyboard focus and invalid-media error for independent visual review.')

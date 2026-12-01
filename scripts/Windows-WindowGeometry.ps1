@@ -6,6 +6,36 @@ function Initialize-WindowGeometryProbe {
     }
 }
 
+function Invoke-NativeWindowCheck {
+    param(
+        [string] $Name,
+        [Diagnostics.Process] $ApplicationProcess,
+        [Collections.Generic.List[object]] $Failures,
+        [scriptblock] $Operation
+    )
+    try {
+        & $Operation
+    } catch {
+        $failure = [pscustomobject]@{
+            name = $Name; status = 'failed'; error = $_.Exception.Message; location = $_.ScriptStackTrace
+        }
+        $Failures.Add($failure)
+        # These checks restore the window in finally. Continue only when it is still usable.
+        if ($ApplicationProcess.HasExited) { throw }
+        $ApplicationProcess.Refresh()
+        Wait-WindowVisualState $ApplicationProcess.MainWindowHandle 'Normal'
+        Write-Warning "$Name failed; continuing independent checks: $($failure.error)"
+        return $failure
+    }
+}
+
+function Assert-NativeWindowChecks {
+    param([Collections.Generic.List[object]] $Failures)
+    if ($Failures.Count -ne 0) {
+        throw (($Failures | ForEach-Object { "$($_.name): $($_.error)" }) -join '; ')
+    }
+}
+
 function Save-WindowGeometry {
     param([IntPtr] $WindowHandle, [string] $Path)
     Initialize-WindowGeometryProbe
@@ -63,7 +93,10 @@ function Wait-WindowVisualState {
     do {
         $geometry = [ClearWindowGeometryProbe]::Read($WindowHandle)
         $matched = switch ($Expected) {
-            'Normal' { -not $geometry.Maximized -and -not $geometry.Minimized }
+            'Normal' {
+                $geometry.Visible -and -not $geometry.Maximized -and -not $geometry.Minimized -and
+                    ($geometry.WindowStyle -band 0x08000000) -eq 0
+            }
             'Maximized' { $geometry.Maximized -and -not $geometry.Minimized }
             'Minimized' { $geometry.Minimized }
         }
@@ -152,6 +185,20 @@ function Test-NativeWindowDragging {
         if (-not $dragReport.fullWindowDragging.during) {
             throw 'The isolated desktop did not enable live window contents during dragging.'
         }
+        $cornerMap = [Collections.Generic.List[object]]::new()
+        $scan = [int][Math]::Ceiling(16 * $original.Dpi / 96.0)
+        foreach ($y in 0..($scan - 1)) {
+            foreach ($rightInset in 1..$scan) {
+                $point = [ClearWindowGeometryProbe+Point]::new()
+                $point.X = $original.WindowBounds.Right - $rightInset
+                $point.Y = $original.WindowBounds.Top + $y
+                $cornerMap.Add(@{
+                    rightInset = $rightInset; topOffset = $y
+                    hitTest = [ClearWindowGeometryProbe]::HitTest($dragWindowHandle, $point)
+                })
+            }
+        }
+        $dragReport['topRightHitMap'] = $cornerMap
         foreach ($dragCase in @(
             @{ name = 'left-edge'; hit = 10; dx = 24; dy = 0 },
             @{ name = 'right-edge'; hit = 11; dx = 32; dy = 0 },
@@ -171,9 +218,21 @@ function Test-NativeWindowDragging {
                 $geometry = [ClearWindowGeometryProbe]::Read($dragWindowHandle)
                 $dragStart = [ClearWindowGeometryProbe+Point]::new()
                 $dragStart.X = $geometry.WindowBounds.Right - 1
-                $dragStart.Y = $geometry.WindowBounds.Top + [int][Math]::Ceiling(8 * $geometry.Dpi / 96.0) - 1
-                if ([ClearWindowGeometryProbe]::HitTest($dragWindowHandle, $dragStart) -ne 14) {
-                    throw 'The top-right hairline lost its diagonal resize hit area.'
+                $topResizeHeight = -$geometry.CaptionlessSystemFrame.Top
+                if ($topResizeHeight -le 0) { throw 'Windows did not report a top resize band.' }
+                $dragStart.Y = $geometry.WindowBounds.Top + $topResizeHeight - 1
+                $hairlineHit = [ClearWindowGeometryProbe]::HitTest($dragWindowHandle, $dragStart)
+                $dragReport['hairlineProbe'] = @{ point = $dragStart; hitTest = $hairlineHit; geometry = $geometry }
+                if ($hairlineHit -ne 14) {
+                    throw "The top-right hairline at ($($dragStart.X), $($dragStart.Y)) returned $hairlineHit; expected 14."
+                }
+                $belowCorner = [ClearWindowGeometryProbe+Point]::new()
+                $belowCorner.X = $dragStart.X
+                $belowCorner.Y = $dragStart.Y + 1
+                $belowHit = [ClearWindowGeometryProbe]::HitTest($dragWindowHandle, $belowCorner)
+                $dragReport['hairlineBelowCorner'] = @{ point = $belowCorner; hitTest = $belowHit }
+                if ($belowHit -ne 11) {
+                    throw "The right hairline below the top band returned $belowHit; expected 11."
                 }
             } else {
                 $dragStart = [ClearWindowGeometryProbe]::FindDragPoint(
@@ -277,6 +336,84 @@ function Test-NativeWindowDragging {
     return $dragReport
 }
 
+function Get-NativeSystemMenuEscapeReference {
+    param([string] $EvidenceDirectory)
+    $reference = $null
+    $handle = [IntPtr]::Zero
+    $record = [ordered]@{
+        status = 'running'
+        application = 'Windows Notepad with a native system menu'
+        processId = $null
+        exitCode = $null
+        states = [Collections.Generic.List[object]]::new()
+    }
+    try {
+        $reference = Start-Process -FilePath (Join-Path $env:WINDIR 'System32/notepad.exe') -PassThru
+        $null = $reference.Handle
+        $record.processId = $reference.Id
+        $timer = [Diagnostics.Stopwatch]::StartNew()
+        do {
+            if ($reference.HasExited) { throw 'The native menu reference exited before creating its own window.' }
+            $reference.Refresh()
+            $handle = $reference.MainWindowHandle
+            if ($handle -ne [IntPtr]::Zero) { break }
+            Start-Sleep -Milliseconds 100
+        } while ($timer.Elapsed.TotalSeconds -lt 10)
+        if ($handle -eq [IntPtr]::Zero) { throw 'The native menu reference did not create a window.' }
+        [ClearWindowGeometryProbe]::Activate($handle)
+        $before = [ClearWindowGeometryProbe]::ReadMenuState($handle)
+        $record['before'] = $before
+        if ($before.ForegroundClass -ne 'Notepad') {
+            throw "The native reference is not classic Notepad: $($before.ForegroundClass)."
+        }
+        [ClearWindowGeometryProbe]::KeyChord($handle, 0x12, 0x20)
+        $timer.Restart()
+        while (-not [ClearWindowGeometryProbe]::SystemMenuVisible($handle)) {
+            if ($timer.Elapsed.TotalSeconds -gt 3) { throw 'The native reference system menu did not open.' }
+            Start-Sleep -Milliseconds 100
+        }
+        Save-NativeWindowFrame $handle $EvidenceDirectory 'system-menu-reference-open'
+        foreach ($press in 1..2) {
+            [ClearWindowGeometryProbe]::KeyChord($handle, 0, 0x1B)
+            Start-Sleep -Milliseconds 250
+            $state = [ClearWindowGeometryProbe]::ReadMenuState($handle)
+            $record.states.Add($state)
+            Save-NativeWindowFrame $handle $EvidenceDirectory "system-menu-reference-escape-$press"
+            if ($state.PopupVisible) { throw 'Escape did not close the native reference menu popup.' }
+            if (($state.Flags -band 12) -eq 0) { break }
+        }
+        if (($record.states[$record.states.Count - 1].Flags -band 12) -ne 0) {
+            throw 'The native reference did not leave menu mode after two Escape presses.'
+        }
+        $record['escapePresses'] = $record.states.Count
+        $record.status = 'passed'
+    } catch {
+        $record.status = 'failed'
+        $record['error'] = $_.Exception.Message
+        throw
+    } finally {
+        if ($null -ne $reference) {
+            if (-not $reference.HasExited) {
+                $reference.CloseMainWindow() | Out-Null # The fixture has no edited document.
+                if (-not $reference.WaitForExit(5000)) {
+                    $record['forcedTermination'] = $true
+                    Stop-Process -Id $reference.Id -Force
+                    $reference.WaitForExit()
+                    $record.status = 'failed'
+                }
+            }
+            $record.exitCode = $reference.ExitCode
+            $reference.Dispose()
+        }
+        $record | ConvertTo-Json -Depth 6 |
+            Set-Content (Join-Path $EvidenceDirectory 'system-menu-reference.json') -Encoding utf8
+    }
+    if ($record.status -ne 'passed' -or $record.exitCode -ne 0) {
+        throw 'The native menu reference did not complete and exit cleanly.'
+    }
+    return $record
+}
+
 function Test-NativeWindowKeyboard {
     param(
         [Diagnostics.Process] $ApplicationProcess,
@@ -293,7 +430,9 @@ function Test-NativeWindowKeyboard {
         winUpMaximized = $false
         winDownRestored = $false
         winLeftSnapped = $false
+        winRightSnapped = $false
         altSpaceSystemMenu = $false
+        menuSamples = [Collections.Generic.List[object]]::new()
         snapped = $null
         workArea = $null
     }
@@ -312,7 +451,7 @@ function Test-NativeWindowKeyboard {
         $record.snapped = [ClearWindowGeometryProbe]::Read($handle)
         $workArea = [ClearWindowGeometryProbe]::WorkArea($handle)
         $record.workArea = $workArea
-        $tolerance = 16 * $record.snapped.Dpi / 96.0
+        $tolerance = $record.snapped.Dpi / 96.0
         if ([Math]::Abs($record.snapped.FrameBounds.Left - $workArea.Left) -gt $tolerance -or
             [Math]::Abs($record.snapped.FrameBounds.Right - ($workArea.Left + $workArea.Right) / 2) -gt $tolerance) {
             throw 'Win+Left did not snap the application to the left half of its monitor.'
@@ -321,13 +460,52 @@ function Test-NativeWindowKeyboard {
         & $CaptureWindow 'window-keyboard-snapped' | Out-Null
         [ClearWindowGeometryProbe]::RestoreBounds($handle, $before.WindowBounds)
         Start-Sleep -Milliseconds 200
+        [ClearWindowGeometryProbe]::KeyChord($handle, 0x5B, 0x27) # Win+Right
+        Start-Sleep -Milliseconds 500
+        [ClearWindowGeometryProbe]::KeyChord($handle, 0, 0x1B)
+        $rightSnapped = [ClearWindowGeometryProbe]::Read($handle)
+        $record['rightSnapped'] = $rightSnapped
+        if ([Math]::Abs($rightSnapped.FrameBounds.Left - ($workArea.Left + $workArea.Right) / 2) -gt $tolerance -or
+            [Math]::Abs($rightSnapped.FrameBounds.Right - $workArea.Right) -gt $tolerance) {
+            throw 'Win+Right did not snap the application to the right half of its monitor.'
+        }
+        $record.winRightSnapped = $true
+        & $CaptureWindow 'window-keyboard-snapped-right' | Out-Null
+        [ClearWindowGeometryProbe]::RestoreBounds($handle, $before.WindowBounds)
+        Start-Sleep -Milliseconds 200
 
+        $root = [Windows.Automation.AutomationElement]::FromHandle($handle)
+        $openCondition = [Windows.Automation.PropertyCondition]::new(
+            [Windows.Automation.AutomationElement]::AutomationIdProperty, 'OpenButton')
+        $openButton = $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $openCondition)
+        if ($null -eq $openButton -or $openButton.Current.IsOffscreen -or -not $openButton.Current.IsEnabled) {
+            throw 'The empty-window fixture has no enabled Open button for the Alt+Space focus check.'
+        }
+        $openButton.SetFocus()
+        $focusTimer = [Diagnostics.Stopwatch]::StartNew()
+        while (-not $openButton.Current.HasKeyboardFocus -and $focusTimer.Elapsed.TotalSeconds -lt 3) {
+            Start-Sleep -Milliseconds 100
+        }
+        $focusedBeforeMenu = [Windows.Automation.AutomationElement]::FocusedElement
+        $record['focusBeforeMenu'] = @{
+            targetHasFocus = $openButton.Current.HasKeyboardFocus
+            targetFocusable = $openButton.Current.IsKeyboardFocusable
+            reportedId = if ($null -ne $focusedBeforeMenu) { $focusedBeforeMenu.Current.AutomationId } else { $null }
+            reportedName = if ($null -ne $focusedBeforeMenu) { $focusedBeforeMenu.Current.Name } else { $null }
+        }
+        Save-NativeWindowFrame $handle $EvidenceDirectory 'window-system-menu-focus-before'
+        $record['menuBefore'] = [ClearWindowGeometryProbe]::ReadMenuState($handle)
         [ClearWindowGeometryProbe]::KeyChord($handle, 0x12, 0x20) # Alt+Space
         $timer = [Diagnostics.Stopwatch]::StartNew()
         while (-not [ClearWindowGeometryProbe]::SystemMenuVisible($handle)) {
-            if ($timer.Elapsed.TotalSeconds -gt 3) { throw 'Alt+Space did not open the native system menu.' }
+            $record.menuSamples.Add([ClearWindowGeometryProbe]::ReadMenuState($handle))
+            if ($timer.Elapsed.TotalSeconds -gt 3) {
+                Save-NativeWindowFrame $handle $EvidenceDirectory 'window-system-menu-observed' -IncludeResizeArea
+                throw 'Alt+Space did not open the native system menu.'
+            }
             Start-Sleep -Milliseconds 100
         }
+        $record.menuSamples.Add([ClearWindowGeometryProbe]::ReadMenuState($handle))
         $record.altSpaceSystemMenu = $true
         $record['systemMenuCommands'] = @(
             foreach ($command in @(
@@ -342,10 +520,69 @@ function Test-NativeWindowKeyboard {
                 if (-not $enabled) { throw "The native system menu disables $($command.name) in a normal window." }
             }
         )
-        & $CaptureWindow 'window-system-menu' | Out-Null
+        Save-NativeWindowFrame $handle $EvidenceDirectory 'window-system-menu' -IncludeResizeArea
         [ClearWindowGeometryProbe]::KeyChord($handle, 0, 0x1B)
+        Wait-WindowVisualState $handle 'Normal'
+        $focusTimer.Restart()
+        while ([ClearWindowGeometryProbe]::SystemMenuVisible($handle) -and $focusTimer.Elapsed.TotalSeconds -lt 3) {
+            Start-Sleep -Milliseconds 100
+        }
+        $firstEscape = [ClearWindowGeometryProbe]::ReadMenuState($handle)
+        $record['firstEscape'] = $firstEscape
+        Save-NativeWindowFrame $handle $EvidenceDirectory 'window-system-menu-first-escape'
+        if ($firstEscape.PopupVisible) { throw 'Escape did not close the system-menu popup.' }
+        $record['escapePresses'] = 1
+        if (($firstEscape.Flags -band 12) -ne 0) {
+            [ClearWindowGeometryProbe]::KeyChord($handle, 0, 0x1B)
+            $record.escapePresses = 2
+        }
+        $focusTimer.Restart()
+        while (((([ClearWindowGeometryProbe]::ReadMenuState($handle)).Flags -band 12) -ne 0 -or
+                -not $openButton.Current.HasKeyboardFocus) -and $focusTimer.Elapsed.TotalSeconds -lt 3) {
+            Start-Sleep -Milliseconds 100
+        }
+        $focusedAfterMenu = [Windows.Automation.AutomationElement]::FocusedElement
+        $record['focusAfterMenu'] = @{
+            targetHasFocus = $openButton.Current.HasKeyboardFocus
+            reportedId = if ($null -ne $focusedAfterMenu) { $focusedAfterMenu.Current.AutomationId } else { $null }
+            reportedName = if ($null -ne $focusedAfterMenu) { $focusedAfterMenu.Current.Name } else { $null }
+            menu = [ClearWindowGeometryProbe]::ReadMenuState($handle)
+        }
+        Save-NativeWindowFrame $handle $EvidenceDirectory 'window-system-menu-dismissed'
+        # The CI desktop uses English Windows; exercise the menu's own access keys.
+        foreach ($action in @(
+            @{ name = 'Maximize'; key = 0x58; state = 'Maximized' },
+            @{ name = 'Restore'; key = 0x52; state = 'Normal' }
+        )) {
+            [ClearWindowGeometryProbe]::KeyChord($handle, 0x12, 0x20)
+            $timer.Restart()
+            while (-not [ClearWindowGeometryProbe]::SystemMenuVisible($handle)) {
+                if ($timer.Elapsed.TotalSeconds -gt 3) {
+                    throw "The system menu did not reopen for $($action.name)."
+                }
+                Start-Sleep -Milliseconds 100
+            }
+            [ClearWindowGeometryProbe]::KeyChord($handle, 0, $action.key)
+            Wait-WindowVisualState $handle $action.state
+            $record["menu$($action.name)"] = $true
+            & $CaptureWindow "window-system-menu-$($action.name.ToLowerInvariant())" | Out-Null
+        }
+        if (-not $record.focusBeforeMenu.targetHasFocus) {
+            throw 'The Open button did not gain keyboard focus before the system-menu check.'
+        }
+        if (-not $record.focusAfterMenu.targetHasFocus -or ($record.focusAfterMenu.menu.Flags -band 12) -ne 0) {
+            throw 'Dismissing the system menu did not preserve the Open button keyboard focus.'
+        }
+        if ($record.focusAfterMenu.reportedId -ne 'OpenButton') {
+            throw 'UI Automation did not report the Open button after leaving native menu mode.'
+        }
+        $record['nativeReference'] = Get-NativeSystemMenuEscapeReference $EvidenceDirectory
+        if ($record.escapePresses -ne $record.nativeReference.escapePresses) {
+            throw 'The application needs a different number of Escape presses from the native Windows system menu.'
+        }
         $record.status = 'passed'
     } catch {
+        $record.status = 'failed'
         $record['error'] = $_.Exception.Message
         throw
     } finally {
@@ -542,25 +779,47 @@ function Get-AppCaptionHitAreas {
         @{ id = 'WindowCloseButton'; hit = 20 }
     )) {
         $bounds = (Get-AppCaptionControl $AutomationRoot $caption.id).Current.BoundingRectangle
-        $ys = @(($bounds.Top + $bounds.Bottom) / 2)
+        $visible = @{
+            left = $bounds.Left; top = $bounds.Top; right = $bounds.Right; bottom = $bounds.Bottom
+        }
+        if ($maximized) {
+            # UIA may include the hidden sizing frame; only on-screen pixels can receive a real pointer.
+            $workArea = [ClearWindowGeometryProbe]::WorkArea($WindowHandle)
+            if ($bounds.Left -lt $workArea.Left - 0.5 -or $bounds.Top -lt $workArea.Top - 0.5 -or
+                $bounds.Right -gt $workArea.Right + 0.5 -or $bounds.Bottom -gt $workArea.Bottom + 0.5) {
+                throw "$($caption.id) extends outside the maximized work area: UIA bounds $bounds."
+            }
+            $visible.left = [Math]::Max($visible.left, $workArea.Left)
+            $visible.top = [Math]::Max($visible.top, $workArea.Top)
+            $visible.right = [Math]::Min($visible.right, $workArea.Right)
+            $visible.bottom = [Math]::Min($visible.bottom, $workArea.Bottom)
+        }
+        if ($visible.right -le $visible.left -or $visible.bottom -le $visible.top) {
+            throw "$($caption.id) has no visible hit area."
+        }
+        $ys = @(($visible.top + $visible.bottom) / 2)
         if ($caption.id -eq 'WindowCloseButton' -and -not $maximized) {
             $ys = @(
-                ($geometry.WindowBounds.Top + [Math]::Ceiling(8 * $geometry.Dpi / 96.0)),
-                (($bounds.Top + $bounds.Bottom) / 2),
-                ($bounds.Bottom - 1)
+                ($geometry.WindowBounds.Top - $geometry.CaptionlessSystemFrame.Top),
+                (($visible.top + $visible.bottom) / 2),
+                ($visible.bottom - 1)
             )
         }
-        foreach ($x in @(($bounds.Left + 1), (($bounds.Left + $bounds.Right) / 2), ($bounds.Right - 1))) {
+        foreach ($x in @(($visible.left + 1), (($visible.left + $visible.right) / 2), ($visible.right - 1))) {
             foreach ($y in $ys) {
                 $point = [ClearWindowGeometryProbe+Point]::new()
-                $point.X = [int]$x
-                $point.Y = [int]$y
+                $point.X = [int][Math]::Floor($x)
+                $point.Y = [int][Math]::Floor($y)
                 $actual = [ClearWindowGeometryProbe]::HitTest($WindowHandle, $point)
                 $expected = if ($caption.id -eq 'WindowCloseButton' -and -not $maximized) { 1 } else { $caption.hit }
                 if ($actual -ne $expected) {
-                    throw "$($caption.id) lost its full hit area at ($($point.X), $($point.Y)): $actual."
+                    throw "$($caption.id) lost its visible hit area at ($($point.X), $($point.Y)): $actual; UIA bounds $bounds."
                 }
-                [pscustomobject]@{ id = $caption.id; point = $point; hitTest = $actual }
+                [pscustomobject]@{
+                    id = $caption.id; point = $point; hitTest = $actual
+                    automationBounds = @{ left = $bounds.Left; top = $bounds.Top; right = $bounds.Right; bottom = $bounds.Bottom }
+                    visibleBounds = $visible
+                }
             }
         }
     }
@@ -611,11 +870,27 @@ function Save-NativeCaptionStates {
             Save-NativeWindowFrame -WindowHandle $handle -Directory $directory -Name $name
         }
         [ClearWindowGeometryProbe]::InspectCaptionButton($point, $cancelTo, $capture)
+        Start-Sleep -Milliseconds 150
         if ($ApplicationProcess.HasExited) { throw "Capturing $id unexpectedly closed the application." }
         $after = [ClearWindowGeometryProbe]::Read($handle)
         if ($after.Maximized -ne $before.Maximized -or $after.Minimized -ne $before.Minimized) {
             throw "Cancelling the pressed state invoked $id."
         }
+        Save-NativeWindowFrame $handle $directory 'cancelled'
+        @{
+            status = 'passed'
+            input = 'Press the caption button, move to the window center while held, release outside the button.'
+            button = $id
+            pressedAt = $point
+            releasedAt = $cancelTo
+            processAlive = -not $ApplicationProcess.HasExited
+            windowStateUnchanged = $true
+        } | ConvertTo-Json -Depth 4 |
+            Set-Content (Join-Path $directory 'cancelled-result.json') -Encoding utf8
+        [ClearWindowGeometryProbe]::MovePointer($point)
+        Start-Sleep -Milliseconds 180
+        Save-NativeWindowFrame $handle $directory 'hover-after-cancel'
+        [ClearWindowGeometryProbe]::MovePointer($cancelTo)
     }
     if (-not $before.Maximized) {
         $bounds = (Get-AppCaptionControl $root 'WindowCloseButton').Current.BoundingRectangle
@@ -697,6 +972,9 @@ function Test-NativeCaptionActions {
         $titlePoint = [ClearWindowGeometryProbe]::FindDragPoint($handle, 2)
         [ClearWindowGeometryProbe]::DoubleClick($titlePoint)
         Wait-WindowVisualState $handle 'Maximized'
+        Start-Sleep -Milliseconds 200
+        $record['maximizedAgainHitAreas'] = @(Get-AppCaptionHitAreas $handle $root)
+        & $CaptureWindow 'window-caption-maximized-again' | Out-Null
         $titlePoint = [ClearWindowGeometryProbe]::FindDragPoint($handle, 2)
         [ClearWindowGeometryProbe]::DoubleClick($titlePoint)
         Wait-WindowVisualState $handle 'Normal'
@@ -735,10 +1013,24 @@ function Test-NativeCaptionActions {
             $taskbarGraphics.Dispose()
             $taskbarImage.Dispose()
         }
-        $position = $buttons[0].GetClickablePoint()
+        $buttonBounds = $buttons[0].Current.BoundingRectangle
+        $visibleButton = @{
+            left = [Math]::Max($buttonBounds.Left, $taskbarBounds.Left)
+            top = [Math]::Max($buttonBounds.Top, $taskbarBounds.Top)
+            right = [Math]::Min($buttonBounds.Right, $taskbarBounds.Right)
+            bottom = [Math]::Min($buttonBounds.Bottom, $taskbarBounds.Bottom)
+        }
+        if ($visibleButton.right -le $visibleButton.left -or $visibleButton.bottom -le $visibleButton.top) {
+            throw 'The matching taskbar button has no visible click area.'
+        }
+        $record['taskbarButtonBounds'] = @{
+            left = $buttonBounds.Left; top = $buttonBounds.Top; right = $buttonBounds.Right; bottom = $buttonBounds.Bottom
+        }
+        $record['taskbarVisibleButtonBounds'] = $visibleButton
         $point = [ClearWindowGeometryProbe+Point]::new()
-        $point.X = [int]$position.X
-        $point.Y = [int]$position.Y
+        $point.X = [int][Math]::Floor(($visibleButton.left + $visibleButton.right) / 2)
+        $point.Y = [int][Math]::Floor(($visibleButton.top + $visibleButton.bottom) / 2)
+        $record['taskbarClickPoint'] = $point
         [ClearWindowGeometryProbe]::Click($point, $false)
         Wait-WindowVisualState $handle 'Normal'
         $record.taskbarRestored = $true
@@ -746,6 +1038,7 @@ function Test-NativeCaptionActions {
         & $CaptureWindow 'window-taskbar-restored' | Out-Null
         $record.status = 'passed'
     } catch {
+        $record.status = 'failed'
         $record['error'] = $_.Exception.Message
         throw
     } finally {

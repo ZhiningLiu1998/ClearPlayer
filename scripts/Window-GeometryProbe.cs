@@ -89,6 +89,15 @@ public static class ClearWindowGeometryProbe
         public Rect Bounds;
     }
 
+    public sealed class MenuObservation
+    {
+        public uint ThreadId, Flags;
+        public long Active, Focus, MenuOwner, Foreground;
+        public string MenuOwnerClass, ForegroundClass;
+        public bool PopupVisible;
+        public long[] PopupWindows;
+    }
+
     public sealed class CornerRow
     {
         public int Offset;
@@ -97,7 +106,7 @@ public static class ClearWindowGeometryProbe
 
     public sealed class Observation
     {
-        public Rect WindowBounds, FrameBounds, RegionBounds;
+        public Rect WindowBounds, FrameBounds, RegionBounds, SystemFrame, CaptionlessSystemFrame;
         public uint Dpi, WindowStyle, ExtendedStyle;
         public bool Maximized, Minimized, Foreground, Visible;
         public int FrameBoundsResult, CornerPreferenceResult, CornerPreference, RegionKind;
@@ -111,6 +120,9 @@ public static class ClearWindowGeometryProbe
     private static extern bool GetWindowRect(IntPtr window, out Rect bounds);
     [DllImport("user32.dll")]
     private static extern uint GetDpiForWindow(IntPtr window);
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool AdjustWindowRectExForDpi(ref Rect bounds, uint style,
+        bool menu, uint extendedStyle, uint dpi);
     [DllImport("user32.dll")]
     private static extern bool IsZoomed(IntPtr window);
     [DllImport("user32.dll")]
@@ -151,6 +163,8 @@ public static class ClearWindowGeometryProbe
     private delegate bool EnumWindowCallback(IntPtr window, IntPtr parameter);
     [DllImport("user32.dll")]
     private static extern bool EnumWindows(EnumWindowCallback callback, IntPtr parameter);
+    [DllImport("user32.dll")]
+    private static extern bool EnumThreadWindows(uint threadId, EnumWindowCallback callback, IntPtr parameter);
     [DllImport("user32.dll")]
     private static extern bool IsWindowVisible(IntPtr window);
     [DllImport("user32.dll")]
@@ -383,14 +397,44 @@ public static class ClearWindowGeometryProbe
             throw new Win32Exception(Marshal.GetLastWin32Error(), "Cannot send the test keyboard input.");
     }
 
-    public static bool SystemMenuVisible(IntPtr window)
+    public static MenuObservation ReadMenuState(IntPtr window)
     {
         uint processId;
         uint threadId = GetWindowThreadProcessId(window, out processId);
         var info = new GuiThreadInfo { Size = (uint)Marshal.SizeOf(typeof(GuiThreadInfo)) };
         if (!GetGUIThreadInfo(threadId, ref info))
             throw new Win32Exception(Marshal.GetLastWin32Error(), "Cannot inspect the native system menu.");
-        return (info.Flags & 8) != 0 && info.MenuOwner == window;
+        var foreground = GetForegroundWindow();
+        var ownerClass = new System.Text.StringBuilder(128);
+        var foregroundClass = new System.Text.StringBuilder(128);
+        if (info.MenuOwner != IntPtr.Zero) GetClassName(info.MenuOwner, ownerClass, ownerClass.Capacity);
+        if (foreground != IntPtr.Zero) GetClassName(foreground, foregroundClass, foregroundClass.Capacity);
+        var popups = new List<long>();
+        if (!EnumThreadWindows(threadId, (candidate, parameter) =>
+        {
+            if (IsWindowVisible(candidate))
+            {
+                var name = new System.Text.StringBuilder(128);
+                GetClassName(candidate, name, name.Capacity);
+                if (name.ToString() == "#32768") popups.Add(candidate.ToInt64());
+            }
+            return true;
+        }, IntPtr.Zero))
+            throw new InvalidOperationException("Cannot inspect the native menu popup windows.");
+        return new MenuObservation
+        {
+            ThreadId = threadId, Flags = info.Flags,
+            Active = info.Active.ToInt64(), Focus = info.Focus.ToInt64(),
+            MenuOwner = info.MenuOwner.ToInt64(), Foreground = foreground.ToInt64(),
+            MenuOwnerClass = ownerClass.ToString(), ForegroundClass = foregroundClass.ToString(),
+            PopupVisible = popups.Count != 0, PopupWindows = popups.ToArray()
+        };
+    }
+
+    public static bool SystemMenuVisible(IntPtr window)
+    {
+        var state = ReadMenuState(window);
+        return (state.Flags & 8) != 0 && state.MenuOwner == window.ToInt64() && state.PopupVisible;
     }
 
     public static Rect WorkArea(IntPtr window)
@@ -417,6 +461,10 @@ public static class ClearWindowGeometryProbe
         result.Dpi = GetDpiForWindow(window);
         result.WindowStyle = unchecked((uint)GetWindowLongPtr(window, -16).ToInt64());
         result.ExtendedStyle = unchecked((uint)GetWindowLongPtr(window, -20).ToInt64());
+        if (!AdjustWindowRectExForDpi(ref result.SystemFrame, result.WindowStyle, false, 0, result.Dpi) ||
+            !AdjustWindowRectExForDpi(ref result.CaptionlessSystemFrame,
+                result.WindowStyle & ~0x00C00000u, false, 0, result.Dpi))
+            throw new Win32Exception(Marshal.GetLastWin32Error(), "Cannot inspect the system resize frame.");
         result.Maximized = IsZoomed(window);
         result.Minimized = IsIconic(window);
         result.Foreground = GetForegroundWindow() == window;
