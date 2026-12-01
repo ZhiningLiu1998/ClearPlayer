@@ -1,9 +1,14 @@
 Set-StrictMode -Version Latest
 
 function Restart-BackdropPlayer {
-    param([string] $Name, [bool] $SavedPreference)
+    param(
+        [string] $Name,
+        [bool] $SavedPreference,
+        [ValidateSet('ClickEdge', 'EdgeToCenter', 'CenterToEdge')][string] $CloseGesture = 'ClickEdge'
+    )
     $previousId = $process.Id
-    Close-ApplicationCleanly
+    Close-ApplicationCleanly -Gesture $CloseGesture
+    $closeInput = $result.closeInput
     $stdoutTask.GetAwaiter().GetResult() | Set-Content "$EvidenceDirectory/$Name-previous.stdout.log"
     $stderrTask.GetAwaiter().GetResult() | Set-Content "$EvidenceDirectory/$Name-previous.stderr.log"
     $process.Dispose()
@@ -23,7 +28,9 @@ function Restart-BackdropPlayer {
     Wait-For -Description 'the restarted playback controls' -Condition {
         $null -ne (Find-VisibleAppControl 'PlayPauseButton')
     }
-    $result.frostedGlass.restarts.Add(@{ previousProcess = $previousId; previousExitCode = 0; process = $process.Id })
+    $result.frostedGlass.restarts.Add(@{
+        previousProcess = $previousId; previousExitCode = 0; process = $process.Id; closeInput = $closeInput
+    })
 }
 
 function Invoke-BackdropPlayerJourney {
@@ -61,10 +68,10 @@ function Invoke-BackdropPlayerJourney {
         $result.frostedGlass.systemPolicy = Test-BackdropTransparencyPreference -ApplicationProcess $process `
             -AutomationRoot $window -CaptureWindow { param($name) Save-WindowImage $name | Out-Null }
         Set-BackdropToggle $window $false
-        Restart-BackdropPlayer 'saved-off'
+        Restart-BackdropPlayer 'saved-off' -CloseGesture EdgeToCenter
         if (Get-BackdropToggleState $window) { throw 'The saved off preference was lost at startup.' }
         Set-BackdropToggle $window $true
-        Restart-BackdropPlayer 'saved-on'
+        Restart-BackdropPlayer 'saved-on' -CloseGesture CenterToEdge
         if (-not (Get-BackdropToggleState $window)) { throw 'The saved on preference was lost at startup.' }
     } else {
         Assert-BackdropSwitchAbsent $window
@@ -72,7 +79,8 @@ function Invoke-BackdropPlayerJourney {
             -EvidenceDirectory "$EvidenceDirectory/backdrop" -ExpectedColor '#141416' -Edge bottom -Dpi $observed.dpi
         $result.frostedGlass.limitation = 'Native blur and its on/off performance remain unverified on this desktop.'
         foreach ($preferred in @($false, $true)) {
-            Restart-BackdropPlayer "fallback-saved-$preferred" -SavedPreference $preferred
+            $closeGesture = if ($preferred) { 'CenterToEdge' } else { 'EdgeToCenter' }
+            Restart-BackdropPlayer "fallback-saved-$preferred" -SavedPreference $preferred -CloseGesture $closeGesture
             if (Test-BackdropAvailable $window) { throw 'The unsupported backdrop became available after a restart.' }
             Send-ApplicationKey -VirtualKey 0x47 -Name G
             $saved = Get-Content -LiteralPath $backdropSettingsSnapshot.path -Raw | ConvertFrom-Json

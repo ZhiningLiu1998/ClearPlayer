@@ -96,11 +96,15 @@ The same in both themes: `AccentBrush` `#4C8DFF` (focus ring, drop outline), `Ac
   press fill a radius-6 shape inset 4 px, red for Close, while the whole button takes the pointer;
   an inactive window dims its title and glyphs; F1 and dialogs show only Close. The window keeps
   its native styles, and the title bar and buttons answer Windows' hit test as the caption and as
-  minimize, maximize and close. Dragging, double-click, snapping, Win+Arrow, Alt+Space, resizing
-  from every edge and the taskbar behave as usual, and Windows 11 shows snap layouts. Maximized
-  and full-screen windows are flush with the screen, and full screen has no title bar. A window
-  region is not used: it turns off the frame Windows draws, and Avalonia's composited windows
-  cannot paint a caption in its place.
+  minimize, maximize and close; in a restored window Close is handled by the app below the top
+  resize rows, so its hover, press and click have no seam. Like a native window, it resizes from its
+  visible edge, the hairline, and from transparent strips just outside the left, right and bottom
+  edges, so content up to the frame keeps the pointer; the top edge resizes from the frame's top
+  rows. Dragging, double-click, snapping, Win+Arrow,
+  Alt+Space, resizing from every edge and the taskbar behave as usual, and Windows 11 shows snap
+  layouts. Maximized and full-screen windows are flush with the screen, and full screen has no
+  title bar. A window region is not used: it turns off the frame Windows draws, and Avalonia's
+  composited windows cannot paint a caption in its place.
 - Icon buttons 32 px, small icon buttons 28 px, both with 20 px icons. Push and primary buttons 32 px
   high, at least 80 px wide, 16 px side padding. Text actions 28 px high. List rows 32 px, menu
   items 28 px.

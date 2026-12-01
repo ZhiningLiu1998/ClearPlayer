@@ -295,8 +295,12 @@ function Compare-VideoSamples {
 }
 
 function Close-ApplicationCleanly {
-    param([switch] $MaximizedCorner)
-    $result.closeInput = Close-NativeAppWindow $process -MaximizedCorner:$MaximizedCorner
+    param(
+        [switch] $MaximizedCorner,
+        [ValidateSet('ClickEdge', 'EdgeToCenter', 'CenterToEdge')][string] $Gesture = 'ClickEdge'
+    )
+    $result.closeInput = Close-NativeAppWindow $process -MaximizedCorner:$MaximizedCorner `
+        -Gesture $Gesture -EvidenceDirectory $EvidenceDirectory
     if (-not $process.WaitForExit(10000)) { throw 'The application did not exit cleanly within 10 seconds.' }
     $result.exitCode = $process.ExitCode
     if ($process.ExitCode -ne 0) { throw "The application exited with code $($process.ExitCode)." }

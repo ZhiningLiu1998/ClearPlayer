@@ -9,25 +9,51 @@ function Initialize-WindowGeometryProbe {
 function Save-WindowGeometry {
     param([IntPtr] $WindowHandle, [string] $Path)
     Initialize-WindowGeometryProbe
-    [ClearWindowGeometryProbe]::Read($WindowHandle) | ConvertTo-Json -Depth 6 |
+    $geometry = [ClearWindowGeometryProbe]::Read($WindowHandle)
+    Assert-NativeResizeEdgeState $geometry
+    $geometry | ConvertTo-Json -Depth 6 |
         Set-Content -LiteralPath $Path -Encoding utf8
 }
 
+function Assert-NativeResizeEdgeState {
+    param($Geometry)
+    $visible = $Geometry.Visible -and -not $Geometry.Maximized -and -not $Geometry.Minimized -and
+        (($Geometry.WindowStyle -band 0x00040000) -ne 0)
+    foreach ($edge in $Geometry.ResizeEdges) {
+        if (($edge.ExtendedStyle -band 0x08000080) -ne 0x08000080 -or
+            ($edge.ExtendedStyle -band 0x00040000) -ne 0 -or
+            ($edge.Style -band [uint32]2147483648) -eq 0) {
+            throw 'An auxiliary resize window can activate or appear as an application window.'
+        }
+        if ($edge.Visible -ne $visible) {
+            throw 'An auxiliary resize window did not follow the application window state.'
+        }
+    }
+}
+
 function Save-NativeWindowFrame {
-    param([IntPtr] $WindowHandle, [string] $Directory, [string] $Name)
+    param([IntPtr] $WindowHandle, [string] $Directory, [string] $Name, [switch] $IncludeResizeArea)
+    Initialize-WindowGeometryProbe
     New-Item -ItemType Directory -Force -Path $Directory | Out-Null
     $geometry = [ClearWindowGeometryProbe]::Read($WindowHandle)
+    Assert-NativeResizeEdgeState $geometry
     $bounds = $geometry.WindowBounds
-    $bitmap = New-Object Drawing.Bitmap ($bounds.Right - $bounds.Left), ($bounds.Bottom - $bounds.Top)
+    $padding = if ($IncludeResizeArea) { [int][Math]::Ceiling(16 * $geometry.Dpi / 96.0) } else { 0 }
+    $captureBounds = @{
+        x = $bounds.Left - $padding; y = $bounds.Top - $padding
+        width = $bounds.Right - $bounds.Left + 2 * $padding
+        height = $bounds.Bottom - $bounds.Top + 2 * $padding
+    }
+    $bitmap = New-Object Drawing.Bitmap $captureBounds.width, $captureBounds.height
     $graphics = [Drawing.Graphics]::FromImage($bitmap)
     try {
-        $graphics.CopyFromScreen($bounds.Left, $bounds.Top, 0, 0, $bitmap.Size)
+        $graphics.CopyFromScreen($captureBounds.x, $captureBounds.y, 0, 0, $bitmap.Size)
         $bitmap.Save((Join-Path $Directory "$Name.png"), [Drawing.Imaging.ImageFormat]::Png)
     } finally {
         $graphics.Dispose()
         $bitmap.Dispose()
     }
-    @{ capturedUtc = [DateTimeOffset]::UtcNow.ToString('o'); geometry = $geometry } |
+    @{ capturedUtc = [DateTimeOffset]::UtcNow.ToString('o'); geometry = $geometry; captureBounds = $captureBounds } |
         ConvertTo-Json -Depth 7 | Set-Content (Join-Path $Directory "$Name.json") -Encoding utf8
 }
 
@@ -114,6 +140,7 @@ function Test-NativeWindowDragging {
     $ApplicationProcess.Refresh()
     $dragWindowHandle = $ApplicationProcess.MainWindowHandle
     $original = [ClearWindowGeometryProbe]::Read($dragWindowHandle)
+    [ClearWindowGeometryProbe]::Activate($dragWindowHandle)
     $originalFullDragging = [ClearWindowGeometryProbe]::FullWindowDragging()
     $dragReport = [ordered]@{
         status = 'running'; input = 'Native pointer hit testing and SendInput'; cases = @()
@@ -134,25 +161,58 @@ function Test-NativeWindowDragging {
             @{ name = 'top-right'; hit = 14; dx = 24; dy = 16 },
             @{ name = 'bottom-left'; hit = 16; dx = 16; dy = 24 },
             @{ name = 'bottom-right'; hit = 17; dx = 32; dy = 24 },
+            @{ name = 'top-right-inside'; hit = 14; dx = 24; dy = 16; inside = $true },
+            @{ name = 'top-right-hairline'; hit = 14; dx = 24; dy = 16; hairline = $true },
             @{ name = 'caption'; hit = 2; dx = 24; dy = 24 }
         )) {
-            $dragStart = [ClearWindowGeometryProbe]::FindDragPoint($dragWindowHandle, $dragCase.hit)
+            $innerCase = $dragCase.ContainsKey('inside') -or $dragCase.ContainsKey('hairline')
+            if ($innerCase -and $original.ResizeEdges.Count -eq 0) { continue }
+            if ($dragCase.ContainsKey('hairline')) {
+                $geometry = [ClearWindowGeometryProbe]::Read($dragWindowHandle)
+                $dragStart = [ClearWindowGeometryProbe+Point]::new()
+                $dragStart.X = $geometry.WindowBounds.Right - 1
+                $dragStart.Y = $geometry.WindowBounds.Top + [int][Math]::Ceiling(8 * $geometry.Dpi / 96.0) - 1
+                if ([ClearWindowGeometryProbe]::HitTest($dragWindowHandle, $dragStart) -ne 14) {
+                    throw 'The top-right hairline lost its diagonal resize hit area.'
+                }
+            } else {
+                $dragStart = [ClearWindowGeometryProbe]::FindDragPoint(
+                    $dragWindowHandle, $dragCase.hit, -not $innerCase)
+            }
+            $pointerTarget = [ClearWindowGeometryProbe]::PointerTarget($dragWindowHandle, $dragStart)
+            if ($original.ResizeEdges.Count -ne 0 -and $dragCase.hit -notin @(2, 12) -and -not $innerCase -and
+                $pointerTarget -eq $dragWindowHandle) {
+                throw 'The outer resize strip has no native pointer hit area.'
+            }
+            if ($innerCase -and $pointerTarget -ne $dragWindowHandle) {
+                throw 'The inner resize check unexpectedly targeted an auxiliary window.'
+            }
+            $focusBefore = [Windows.Automation.AutomationElement]::FocusedElement
+            $focusIdBefore = $focusBefore.GetRuntimeId() -join ','
             $dragBefore = [ClearWindowGeometryProbe]::Read($dragWindowHandle)
             $captureStep = if ($dragCase.hit -in @(11, 17)) {
                 [Action[int]]{
                     param($step)
                     Save-NativeWindowFrame -WindowHandle $dragWindowHandle `
-                        -Directory (Join-Path $EvidenceDirectory "resize-frames/$($dragCase.name)") -Name "$step"
+                        -Directory (Join-Path $EvidenceDirectory "resize-frames/$($dragCase.name)") `
+                        -Name "$step" -IncludeResizeArea
                 }
             } else { $null }
             [ClearWindowGeometryProbe]::Drag($dragStart, $dragCase.dx, $dragCase.dy, $captureStep)
             Start-Sleep -Milliseconds 250
             $dragAfter = [ClearWindowGeometryProbe]::Read($dragWindowHandle)
+            $focusAfter = [Windows.Automation.AutomationElement]::FocusedElement
+            $focusIdAfter = $focusAfter.GetRuntimeId() -join ','
             $caseResult = [ordered]@{
                 name = $dragCase.name; hitTest = $dragCase.hit; start = $dragStart
+                pointerWindow = $pointerTarget.ToInt64(); ownedResizeStrip = $pointerTarget -ne $dragWindowHandle
                 dx = $dragCase.dx; dy = $dragCase.dy; before = $dragBefore; after = $dragAfter
+                focusBefore = $focusIdBefore; focusAfter = $focusIdAfter
             }
             $dragReport.cases += $caseResult
+            if (-not $dragAfter.Foreground -or $focusIdBefore -cne $focusIdAfter) {
+                throw 'Resizing or moving the frame changed the application keyboard focus.'
+            }
             if ($null -ne $captureStep) {
                 $changedFrames = 0
                 foreach ($step in 1..6) {
@@ -327,7 +387,12 @@ function Click-AppCaptionControl {
 }
 
 function Close-NativeAppWindow {
-    param([Diagnostics.Process] $ApplicationProcess, [switch] $MaximizedCorner)
+    param(
+        [Diagnostics.Process] $ApplicationProcess,
+        [switch] $MaximizedCorner,
+        [ValidateSet('ClickEdge', 'EdgeToCenter', 'CenterToEdge')][string] $Gesture = 'ClickEdge',
+        [string] $EvidenceDirectory
+    )
     Initialize-WindowGeometryProbe
     $ApplicationProcess.Refresh()
     $handle = $ApplicationProcess.MainWindowHandle
@@ -352,8 +417,35 @@ function Close-NativeAppWindow {
             [ClearWindowGeometryProbe]::Click($corner, $false)
             return 'caption-maximized-screen-corner'
         }
-        Click-AppCaptionControl $handle $root 'WindowCloseButton' 20
-        return 'caption-button'
+        $bounds = $close.Current.BoundingRectangle
+        $edge = [ClearWindowGeometryProbe+Point]::new()
+        $edge.X = [int]($bounds.Right - 2)
+        $edge.Y = [int](($bounds.Top + $bounds.Bottom) / 2)
+        $hit = [ClearWindowGeometryProbe]::HitTest($handle, $edge)
+        if ($hit -notin @(1, 20)) {
+            throw "The right edge of Close is not interactive: hit test $hit."
+        }
+        # The app frame may route the overlap with Avalonia's old resize band as client input.
+        # The caller still requires the real pointer click to close the process with exit code 0.
+        if ($Gesture -eq 'ClickEdge') {
+            [ClearWindowGeometryProbe]::Click($edge, $false)
+        } else {
+            $bounds = $close.Current.BoundingRectangle
+            $center = [ClearWindowGeometryProbe+Point]::new()
+            $center.X = [int](($bounds.Left + $bounds.Right) / 2)
+            $center.Y = $edge.Y
+            $from = if ($Gesture -eq 'EdgeToCenter') { $edge } else { $center }
+            $to = if ($Gesture -eq 'EdgeToCenter') { $center } else { $edge }
+            $directory = Join-Path $EvidenceDirectory "close-gestures/$($ApplicationProcess.Id)-$Gesture"
+            $capture = [Action[int]]{
+                param($step)
+                Save-NativeWindowFrame $handle $directory "$step"
+            }
+            [ClearWindowGeometryProbe]::Drag($from, ($to.X - $from.X), ($to.Y - $from.Y), $capture)
+            @{ gesture = $Gesture; from = $from; to = $to; rightEdgeHit = $hit } |
+                ConvertTo-Json -Depth 4 | Set-Content (Join-Path $directory 'gesture.json') -Encoding utf8
+        }
+        return "caption-$Gesture (right-edge hit test $hit)"
     }
     if (-not $ApplicationProcess.CloseMainWindow()) {
         throw 'The application rejected its close request.'
@@ -361,23 +453,115 @@ function Close-NativeAppWindow {
     return 'WM_CLOSE'
 }
 
+function Test-NativeScrollbarInput {
+    param(
+        [Diagnostics.Process] $ApplicationProcess,
+        $Scrollbar,
+        [string] $EvidenceDirectory,
+        [string] $Name
+    )
+    Initialize-WindowGeometryProbe
+    $handle = $ApplicationProcess.MainWindowHandle
+    [ClearWindowGeometryProbe]::Activate($handle)
+    $before = [ClearWindowGeometryProbe]::Read($handle)
+    $bounds = $Scrollbar.Current.BoundingRectangle
+    $range = [Windows.Automation.RangeValuePattern]$Scrollbar.GetCurrentPattern(
+        [Windows.Automation.RangeValuePattern]::Pattern)
+    $record = [ordered]@{
+        status = 'running'
+        input = 'Real pointer click near the right edge of the scrollbar track'
+        setup = 'UIA resets the scrollbar to its minimum before the pointer test'
+        bounds = @{ x = $bounds.X; y = $bounds.Y; width = $bounds.Width; height = $bounds.Height }
+        hitAreas = [Collections.Generic.List[object]]::new()
+        before = $null
+        after = $null
+        windowUnchanged = $false
+    }
+    try {
+        if ($range.Current.Maximum -le $range.Current.Minimum) {
+            throw 'The scrollbar fixture does not overflow its viewport.'
+        }
+        $range.SetValue($range.Current.Minimum)
+        Start-Sleep -Milliseconds 150
+        $record.before = $range.Current.Value
+        foreach ($x in @(($bounds.Left + 1), (($bounds.Left + $bounds.Right) / 2), ($bounds.Right - 1))) {
+            foreach ($fraction in @(0.25, 0.5, 0.75)) {
+                $point = [ClearWindowGeometryProbe+Point]::new()
+                $point.X = [int]$x
+                $point.Y = [int]($bounds.Top + $bounds.Height * $fraction)
+                $hit = [ClearWindowGeometryProbe]::HitTest($handle, $point)
+                $record.hitAreas.Add(@{ point = $point; hitTest = $hit })
+                if ($hit -ne 1) {
+                    throw "The visible scrollbar lost input at ($($point.X), $($point.Y)): hit test $hit."
+                }
+            }
+        }
+        $point = [ClearWindowGeometryProbe+Point]::new()
+        $point.X = [int]($bounds.Right - 2)
+        $point.Y = [int]($bounds.Top + $bounds.Height * 0.75)
+        [ClearWindowGeometryProbe]::MovePointer($point)
+        Start-Sleep -Milliseconds 350
+        Save-NativeWindowFrame $handle $EvidenceDirectory "$Name-before"
+        [ClearWindowGeometryProbe]::Click($point, $false)
+        $timer = [Diagnostics.Stopwatch]::StartNew()
+        do {
+            $record.after = $range.Current.Value
+            if ($record.after -gt $record.before) { break }
+            Start-Sleep -Milliseconds 100
+        } while ($timer.Elapsed.TotalSeconds -lt 5)
+        if ($record.after -le $record.before) {
+            throw 'Clicking the outer part of the scrollbar track did not scroll the list.'
+        }
+        $after = [ClearWindowGeometryProbe]::Read($handle)
+        foreach ($edge in @('Left', 'Top', 'Right', 'Bottom')) {
+            if ($before.WindowBounds.$edge -ne $after.WindowBounds.$edge) {
+                throw 'Using the scrollbar unexpectedly moved or resized the window.'
+            }
+        }
+        $record.windowUnchanged = $true
+        Save-NativeWindowFrame $handle $EvidenceDirectory "$Name-after"
+        $record.status = 'passed'
+    } catch {
+        $record.status = 'failed'
+        $record['error'] = $_.Exception.Message
+        throw
+    } finally {
+        $record | ConvertTo-Json -Depth 6 |
+            Set-Content (Join-Path $EvidenceDirectory "$Name.json") -Encoding utf8
+    }
+    return $record
+}
+
 function Get-AppCaptionHitAreas {
     param([IntPtr] $WindowHandle, $AutomationRoot)
+    $geometry = [ClearWindowGeometryProbe]::Read($WindowHandle)
+    $maximized = $geometry.Maximized
     foreach ($caption in @(
         @{ id = 'WindowMinimizeButton'; hit = 8 },
         @{ id = 'WindowMaximizeButton'; hit = 9 },
         @{ id = 'WindowCloseButton'; hit = 20 }
     )) {
         $bounds = (Get-AppCaptionControl $AutomationRoot $caption.id).Current.BoundingRectangle
+        $ys = @(($bounds.Top + $bounds.Bottom) / 2)
+        if ($caption.id -eq 'WindowCloseButton' -and -not $maximized) {
+            $ys = @(
+                ($geometry.WindowBounds.Top + [Math]::Ceiling(8 * $geometry.Dpi / 96.0)),
+                (($bounds.Top + $bounds.Bottom) / 2),
+                ($bounds.Bottom - 1)
+            )
+        }
         foreach ($x in @(($bounds.Left + 1), (($bounds.Left + $bounds.Right) / 2), ($bounds.Right - 1))) {
-            $point = [ClearWindowGeometryProbe+Point]::new()
-            $point.X = [int]$x
-            $point.Y = [int](($bounds.Top + $bounds.Bottom) / 2)
-            $actual = [ClearWindowGeometryProbe]::HitTest($WindowHandle, $point)
-            if ($actual -ne $caption.hit) {
-                throw "$($caption.id) lost its full hit area at ($($point.X), $($point.Y)): $actual."
+            foreach ($y in $ys) {
+                $point = [ClearWindowGeometryProbe+Point]::new()
+                $point.X = [int]$x
+                $point.Y = [int]$y
+                $actual = [ClearWindowGeometryProbe]::HitTest($WindowHandle, $point)
+                $expected = if ($caption.id -eq 'WindowCloseButton' -and -not $maximized) { 1 } else { $caption.hit }
+                if ($actual -ne $expected) {
+                    throw "$($caption.id) lost its full hit area at ($($point.X), $($point.Y)): $actual."
+                }
+                [pscustomobject]@{ id = $caption.id; point = $point; hitTest = $actual }
             }
-            [pscustomobject]@{ id = $caption.id; point = $point; hitTest = $actual }
         }
     }
 }
@@ -398,12 +582,28 @@ function Save-NativeCaptionStates {
     $cancelTo = [ClearWindowGeometryProbe+Point]::new()
     $cancelTo.X = [int](($before.WindowBounds.Left + $before.WindowBounds.Right) / 2)
     $cancelTo.Y = [int](($before.WindowBounds.Top + $before.WindowBounds.Bottom) / 2)
-    foreach ($id in @('WindowMinimizeButton', 'WindowMaximizeButton', 'WindowCloseButton')) {
-        $position = (Get-AppCaptionControl $root $id).GetClickablePoint()
+    $targets = @(
+        @{ id = 'WindowMinimizeButton'; edge = $false; name = 'WindowMinimizeButton' },
+        @{ id = 'WindowMaximizeButton'; edge = $false; name = 'WindowMaximizeButton' },
+        @{ id = 'WindowCloseButton'; edge = $false; name = 'WindowCloseButton' }
+    )
+    if (-not $before.Maximized) {
+        $targets += @{ id = 'WindowCloseButton'; edge = $true; name = 'WindowCloseButton-right-edge' }
+    }
+    foreach ($target in $targets) {
+        $id = $target.id
+        $control = Get-AppCaptionControl $root $id
         $point = [ClearWindowGeometryProbe+Point]::new()
-        $point.X = [int]$position.X
-        $point.Y = [int]$position.Y
-        $directory = Join-Path $EvidenceDirectory "caption-states/$Label/$id"
+        if ($target.edge) {
+            $bounds = $control.Current.BoundingRectangle
+            $point.X = [int]($bounds.Right - 2)
+            $point.Y = [int](($bounds.Top + $bounds.Bottom) / 2)
+        } else {
+            $position = $control.GetClickablePoint()
+            $point.X = [int]$position.X
+            $point.Y = [int]$position.Y
+        }
+        $directory = Join-Path $EvidenceDirectory "caption-states/$Label/$($target.name)"
         $capture = [Action[bool]]{
             param($pressed)
             $name = if ($pressed) { 'pressed' } else { 'hover' }
@@ -416,6 +616,20 @@ function Save-NativeCaptionStates {
         if ($after.Maximized -ne $before.Maximized -or $after.Minimized -ne $before.Minimized) {
             throw "Cancelling the pressed state invoked $id."
         }
+    }
+    if (-not $before.Maximized) {
+        $bounds = (Get-AppCaptionControl $root 'WindowCloseButton').Current.BoundingRectangle
+        $middle = ($bounds.Left + $bounds.Right) / 2
+        foreach ($step in 0..4) {
+            $point = [ClearWindowGeometryProbe+Point]::new()
+            $point.X = [int]($middle + ($bounds.Right - 2 - $middle) * $step / 4)
+            $point.Y = [int](($bounds.Top + $bounds.Bottom) / 2)
+            [ClearWindowGeometryProbe]::MovePointer($point)
+            Start-Sleep -Milliseconds 180
+            Save-NativeWindowFrame $handle `
+                (Join-Path $EvidenceDirectory "caption-states/$Label/close-hover-seam") "$step"
+        }
+        [ClearWindowGeometryProbe]::MovePointer($cancelTo)
     }
 }
 
@@ -448,6 +662,9 @@ function Test-NativeCaptionActions {
         titleDoubleClick = $false
     }
     try {
+        if ($before.ResizeEdges.Count -ne 3) {
+            throw 'The app frame did not create its three owned resize strips.'
+        }
         if ($record.accessibleTitle -cne $record.nativeTitle) {
             throw 'The accessible window name differs from its native title.'
         }
@@ -488,6 +705,8 @@ function Test-NativeCaptionActions {
         Click-AppCaptionControl $handle $root 'WindowMinimizeButton' 8
         Wait-WindowVisualState $handle 'Minimized'
         $record.minimized = $true
+        $record['minimizedGeometry'] = [ClearWindowGeometryProbe]::Read($handle)
+        Assert-NativeResizeEdgeState $record.minimizedGeometry
         $taskbarCondition = [Windows.Automation.PropertyCondition]::new(
             [Windows.Automation.AutomationElement]::ClassNameProperty, 'Shell_TrayWnd')
         $taskbar = [Windows.Automation.AutomationElement]::RootElement.FindFirst(
@@ -505,6 +724,17 @@ function Test-NativeCaptionActions {
             throw "Expected one taskbar button belonging to $appName, found $($buttons.Count)."
         }
         $record['taskbarButtonName'] = $buttons[0].Current.Name
+        $record['taskbarButtonCount'] = $buttons.Count
+        $taskbarBounds = $taskbar.Current.BoundingRectangle
+        $taskbarImage = [Drawing.Bitmap]::new([int]$taskbarBounds.Width, [int]$taskbarBounds.Height)
+        $taskbarGraphics = [Drawing.Graphics]::FromImage($taskbarImage)
+        try {
+            $taskbarGraphics.CopyFromScreen([int]$taskbarBounds.Left, [int]$taskbarBounds.Top, 0, 0, $taskbarImage.Size)
+            $taskbarImage.Save((Join-Path $EvidenceDirectory 'window-taskbar.png'), [Drawing.Imaging.ImageFormat]::Png)
+        } finally {
+            $taskbarGraphics.Dispose()
+            $taskbarImage.Dispose()
+        }
         $position = $buttons[0].GetClickablePoint()
         $point = [ClearWindowGeometryProbe+Point]::new()
         $point.X = [int]$position.X

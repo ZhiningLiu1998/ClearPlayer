@@ -431,6 +431,8 @@ function Invoke-BackdropComparison {
             [ClearBackdropFixture]::SetPattern(0)
             Start-Sleep -Milliseconds 600
             Save-BackdropClient -ApplicationProcess $ApplicationProcess -Path "$EvidenceDirectory/$prefix-a-client.png"
+            Save-NativeWindowFrame -WindowHandle $ApplicationProcess.MainWindowHandle `
+                -Directory $EvidenceDirectory -Name "$prefix-a-outline" -IncludeResizeArea
             if (-not $enabled) {
                 Save-BackdropCaption -ApplicationProcess $ApplicationProcess -Path "$EvidenceDirectory/off-a-caption.png"
             }
@@ -438,6 +440,8 @@ function Invoke-BackdropComparison {
             [ClearBackdropFixture]::SetPattern(1)
             Start-Sleep -Milliseconds 600
             Save-BackdropClient -ApplicationProcess $ApplicationProcess -Path "$EvidenceDirectory/$prefix-b-client.png"
+            Save-NativeWindowFrame -WindowHandle $ApplicationProcess.MainWindowHandle `
+                -Directory $EvidenceDirectory -Name "$prefix-b-outline" -IncludeResizeArea
             if (-not $enabled) {
                 Save-BackdropCaption -ApplicationProcess $ApplicationProcess -Path "$EvidenceDirectory/off-b-caption.png"
             }

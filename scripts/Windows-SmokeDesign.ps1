@@ -277,9 +277,12 @@ function Save-DesignPlaylistScrollbars {
         collapsedScreenshot = 'design-09b-playlist-scrollbar-collapsed.png'
         expandedScreenshot = 'design-09c-playlist-scrollbar-expanded.png'
     } | ConvertTo-Json -Depth 4 | Set-Content "$EvidenceDirectory/design-playlist-scrollbars.json"
+    $result.designReview.playlistScrollbarInput = Test-NativeScrollbarInput `
+        -ApplicationProcess $process -Scrollbar $designScrollbar `
+        -EvidenceDirectory $EvidenceDirectory -Name 'design-playlist-scrollbar-input'
     Move-PointerInVideo -Horizontal 0.15 -Vertical 0.2
     Click-AppControl 'PlaylistButton'
-    $result.checks.Add('The native multi-file picker opens a long playlist; screenshots cover the settled collapsed and expanded scrollbar.')
+    $result.checks.Add('The native multi-file picker opens a long playlist; the full scrollbar takes input and a real edge click scrolls without resizing the window.')
 }
 
 function Invoke-DesignReviewJourney {

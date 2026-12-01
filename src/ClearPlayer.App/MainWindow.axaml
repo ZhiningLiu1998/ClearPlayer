@@ -143,13 +143,6 @@
     <Style Selector="StackPanel#TransportButtons">
       <Setter Property="Spacing" Value="8" />
     </Style>
-    <!-- App-drawn frame: the native video window stays clear of the side resize borders, which it would cover. -->
-    <Style Selector=":is(Window).appFrame c|PlayerVideoView">
-      <Setter Property="Margin" Value="8,0" />
-    </Style>
-    <Style Selector=":is(Window).appFrame[WindowState=Maximized] c|PlayerVideoView, :is(Window).appFrame[WindowState=FullScreen] c|PlayerVideoView">
-      <Setter Property="Margin" Value="0" />
-    </Style>
     <!-- Full-screen strip: flush with the screen edges, rounded only at the end of the fill. -->
     <Style Selector="ProgressBar.strip /template/ Border#PART_Indicator">
       <Setter Property="CornerRadius" Value="0,1.5,1.5,0" />

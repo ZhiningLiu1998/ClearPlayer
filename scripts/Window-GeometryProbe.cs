@@ -66,6 +66,29 @@ public static class ClearWindowGeometryProbe
         public uint Flags;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct CursorInfo
+    {
+        public uint Size, Flags;
+        public IntPtr Handle;
+        public Point Position;
+    }
+
+    public sealed class CursorObservation
+    {
+        public string Name;
+        public long Handle;
+        public Point Position;
+    }
+
+    public sealed class ResizeEdgeObservation
+    {
+        public long Handle, Owner;
+        public uint Style, ExtendedStyle;
+        public bool Visible;
+        public Rect Bounds;
+    }
+
     public sealed class CornerRow
     {
         public int Offset;
@@ -76,10 +99,12 @@ public static class ClearWindowGeometryProbe
     {
         public Rect WindowBounds, FrameBounds, RegionBounds;
         public uint Dpi, WindowStyle, ExtendedStyle;
-        public bool Maximized, Minimized, Foreground;
+        public bool Maximized, Minimized, Foreground, Visible;
         public int FrameBoundsResult, CornerPreferenceResult, CornerPreference, RegionKind;
         public List<CornerRow> RegionRows = new List<CornerRow>();
         public List<CornerRow> VisibleFrameRows = new List<CornerRow>();
+        public CursorObservation Cursor;
+        public List<ResizeEdgeObservation> ResizeEdges = new List<ResizeEdgeObservation>();
     }
 
     [DllImport("user32.dll", SetLastError = true)]
@@ -119,6 +144,19 @@ public static class ClearWindowGeometryProbe
     private static extern IntPtr WindowFromPoint(Point point);
     [DllImport("user32.dll")]
     private static extern IntPtr GetAncestor(IntPtr window, uint flags);
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetWindow(IntPtr window, uint command);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetClassName(IntPtr window, System.Text.StringBuilder text, int capacity);
+    private delegate bool EnumWindowCallback(IntPtr window, IntPtr parameter);
+    [DllImport("user32.dll")]
+    private static extern bool EnumWindows(EnumWindowCallback callback, IntPtr parameter);
+    [DllImport("user32.dll")]
+    private static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll")]
+    private static extern bool GetCursorInfo(ref CursorInfo info);
+    [DllImport("user32.dll")]
+    private static extern IntPtr LoadCursorW(IntPtr instance, IntPtr resource);
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW", SetLastError = true)]
@@ -175,7 +213,7 @@ public static class ClearWindowGeometryProbe
             throw new Win32Exception(Marshal.GetLastWin32Error(), "Cannot set live window dragging.");
     }
 
-    public static Point FindDragPoint(IntPtr window, int hitTest)
+    public static Point FindDragPoint(IntPtr window, int hitTest, bool preferOuter = true)
     {
         if (hitTest != 2 && (hitTest < 10 || hitTest > 17))
             throw new ArgumentOutOfRangeException("hitTest");
@@ -186,26 +224,33 @@ public static class ClearWindowGeometryProbe
         bool right = hitTest == 11 || hitTest == 14 || hitTest == 17;
         bool top = hitTest == 2 || hitTest == 12 || hitTest == 13 || hitTest == 14;
         bool bottom = hitTest == 15 || hitTest == 16 || hitTest == 17;
-        // Scan real on-screen points: both window-region hit testing and WM_NCHITTEST must agree.
+        // Scan real on-screen points, including the app frame's owned outer resize strips.
         // Do not send WM_NCLBUTTONDOWN directly; it would bypass the region's pointer hit area.
-        for (int dy = 0; dy < scan; dy++)
-            for (int dx = 0; dx < scan; dx++)
-            {
-                var point = new Point
+        for (int pass = 0; pass <= 1; pass++)
+        {
+            int outside = preferOuter && geometry.ResizeEdges.Count != 0 ? 1 - pass : pass;
+            if (outside != 0 && !left && !right && !bottom) continue;
+            for (int dy = 0; dy < scan; dy++)
+                for (int dx = 0; dx < scan; dx++)
                 {
-                    X = left ? bounds.Left + dx : right ? bounds.Right - 1 - dx :
-                        (bounds.Left + bounds.Right) / 2 + dx,
-                    Y = top ? bounds.Top + dy : bottom ? bounds.Bottom - 1 - dy :
-                        (bounds.Top + bounds.Bottom) / 2 + dy
-                };
-                if (GetAncestor(WindowFromPoint(point), 2) != window)
-                    continue;
-                var packed = new IntPtr(unchecked((int)(((uint)point.Y & 0xffff) << 16 | ((uint)point.X & 0xffff))));
-                UIntPtr actual;
-                if (SendMessageTimeout(window, 0x0084, UIntPtr.Zero, packed, 2, 500, out actual) != IntPtr.Zero
-                    && actual.ToUInt64() == (ulong)hitTest)
-                    return point;
-            }
+                    var point = new Point
+                    {
+                        X = left ? bounds.Left + (outside == 0 ? dx : -1 - dx) :
+                            right ? bounds.Right + (outside == 0 ? -1 - dx : dx) :
+                            (bounds.Left + bounds.Right) / 2 + dx,
+                        Y = top ? bounds.Top + dy :
+                            bottom ? bounds.Bottom + (outside == 0 ? -1 - dy : dy) :
+                            (bounds.Top + bounds.Bottom) / 2 + dy
+                    };
+                    var target = PointerTarget(window, point);
+                    if (target == IntPtr.Zero) continue;
+                    var packed = new IntPtr(unchecked((int)(((uint)point.Y & 0xffff) << 16 | ((uint)point.X & 0xffff))));
+                    UIntPtr actual;
+                    if (SendMessageTimeout(target, 0x0084, UIntPtr.Zero, packed, 2, 500, out actual) != IntPtr.Zero
+                        && actual.ToUInt64() == (ulong)hitTest)
+                        return point;
+                }
+        }
         throw new InvalidOperationException("No native pointer hit area found for hit test " + hitTest + ".");
     }
 
@@ -245,6 +290,12 @@ public static class ClearWindowGeometryProbe
         finally { MouseButton(false, right); }
     }
 
+    public static void MovePointer(Point point)
+    {
+        if (!SetCursorPos(point.X, point.Y))
+            throw new Win32Exception(Marshal.GetLastWin32Error());
+    }
+
     public static void DoubleClick(Point point)
     {
         Click(point, false);
@@ -278,14 +329,25 @@ public static class ClearWindowGeometryProbe
         }
     }
 
+    public static IntPtr PointerTarget(IntPtr window, Point point)
+    {
+        var target = GetAncestor(WindowFromPoint(point), 2);
+        if (target == window) return target;
+        if (target == IntPtr.Zero || GetWindow(target, 4) != window) return IntPtr.Zero;
+        var name = new System.Text.StringBuilder(128);
+        GetClassName(target, name, name.Capacity);
+        return name.ToString() == "Clear.ResizeEdge" ? target : IntPtr.Zero;
+    }
+
     public static int HitTest(IntPtr window, Point point)
     {
-        if (GetAncestor(WindowFromPoint(point), 2) != window)
-            throw new InvalidOperationException("The caption control is obscured by another window.");
+        var target = PointerTarget(window, point);
+        if (target == IntPtr.Zero)
+            throw new InvalidOperationException("The pointer target is not on the application or its resize strips.");
         var packed = new IntPtr(unchecked((int)(((uint)point.Y & 0xffff) << 16 | ((uint)point.X & 0xffff))));
         UIntPtr result;
-        if (SendMessageTimeout(window, 0x0084, UIntPtr.Zero, packed, 2, 500, out result) == IntPtr.Zero)
-            throw new InvalidOperationException("The window did not answer the caption hit test.");
+        if (SendMessageTimeout(target, 0x0084, UIntPtr.Zero, packed, 2, 500, out result) == IntPtr.Zero)
+            throw new InvalidOperationException("The window did not answer the native hit test.");
         return unchecked((int)result.ToUInt64());
     }
 
@@ -358,6 +420,26 @@ public static class ClearWindowGeometryProbe
         result.Maximized = IsZoomed(window);
         result.Minimized = IsIconic(window);
         result.Foreground = GetForegroundWindow() == window;
+        result.Visible = IsWindowVisible(window);
+        result.Cursor = ReadCursor();
+        EnumWindows((candidate, parameter) =>
+        {
+            if (GetWindow(candidate, 4) != window) return true;
+            var name = new System.Text.StringBuilder(128);
+            GetClassName(candidate, name, name.Capacity);
+            if (name.ToString() != "Clear.ResizeEdge") return true;
+            var edge = new ResizeEdgeObservation
+            {
+                Handle = candidate.ToInt64(),
+                Owner = window.ToInt64(),
+                Style = unchecked((uint)GetWindowLongPtr(candidate, -16).ToInt64()),
+                ExtendedStyle = unchecked((uint)GetWindowLongPtr(candidate, -20).ToInt64()),
+                Visible = IsWindowVisible(candidate)
+            };
+            GetWindowRect(candidate, out edge.Bounds);
+            result.ResizeEdges.Add(edge);
+            return true;
+        }, IntPtr.Zero);
         result.FrameBoundsResult = DwmGetWindowAttribute(window, 9, out result.FrameBounds, Marshal.SizeOf(typeof(Rect)));
         result.CornerPreferenceResult = DwmGetWindowAttribute(window, 33, out result.CornerPreference, sizeof(int));
         var region = CreateRectRgn(0, 0, 0, 0);
@@ -384,6 +466,30 @@ public static class ClearWindowGeometryProbe
             }
         }
         finally { DeleteObject(region); }
+        return result;
+    }
+
+    private static CursorObservation ReadCursor()
+    {
+        var info = new CursorInfo { Size = (uint)Marshal.SizeOf(typeof(CursorInfo)) };
+        if (!GetCursorInfo(ref info)) return new CursorObservation { Name = "Unknown" };
+        var result = new CursorObservation
+        {
+            Name = (info.Flags & 1) == 0 ? "Hidden" : "Other",
+            Handle = info.Handle.ToInt64(),
+            Position = info.Position
+        };
+        if (result.Name == "Hidden") return result;
+        foreach (var cursor in new[]
+        {
+            new { Id = 32512, Name = "Arrow" },
+            new { Id = 32644, Name = "SizeWE" },
+            new { Id = 32645, Name = "SizeNS" },
+            new { Id = 32642, Name = "SizeNWSE" },
+            new { Id = 32643, Name = "SizeNESW" }
+        })
+            if (info.Handle == LoadCursorW(IntPtr.Zero, new IntPtr(cursor.Id)))
+                result.Name = cursor.Name;
         return result;
     }
 

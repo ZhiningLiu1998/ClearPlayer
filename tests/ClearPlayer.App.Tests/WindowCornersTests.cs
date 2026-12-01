@@ -65,6 +65,10 @@ public sealed class WindowCornersTests
         var window = session.Window;
         window.WindowState = state;
         Flush();
+        window.UpdateLayout();
+        // Hit testing reads the compositor's scene; wait for the new frame after the border changes.
+        using var renderedFrame = window.CaptureRenderedFrame();
+        Assert.NotNull(renderedFrame);
 
         var titleBar = Part<Grid>(window, "PART_TitleBar");
         AssertHitRole(titleBar, titleBar.Bounds.Width / 2, titleBar.Bounds.Height / 2, 2);
@@ -91,8 +95,57 @@ public sealed class WindowCornersTests
             var hit = window.GetVisualAt(point.Value,
                 visual => visual is not IInputElement input || input.IsHitTestVisible && input.IsEffectivelyVisible);
             Assert.NotNull(hit);
-            Assert.Equal(expected, (int)Win32Properties.GetNonClientHitTestResult(hit));
+            var actual = (int)Win32Properties.GetNonClientHitTestResult(hit);
+            Assert.True(actual == expected,
+                $"{state}: {surface.Name} at local ({x}, {y}), window {point.Value}, bounds {surface.Bounds}; " +
+                $"hit {hit.GetType().Name}#{hit.Name}, role {actual}, expected {expected}.");
         }
+    }
+
+    [AvaloniaFact]
+    public void RestoredCloseAndAdjacentContentUseClientInput()
+    {
+        using var session = new FrameSession();
+        var window = session.Window;
+        using var renderedFrame = window.CaptureRenderedFrame();
+        Assert.NotNull(renderedFrame);
+        var close = CaptionButton(window, "WindowCloseButton");
+        foreach (var x in new[] { 1, close.Bounds.Width / 2, close.Bounds.Width - 1 })
+        {
+            var closePoint = close.TranslatePoint(new Point(x, close.Bounds.Height / 2), window);
+            Assert.NotNull(closePoint);
+            Assert.Equal(1, WindowCorners.HitTestRestoredFrame(window, closePoint.Value,
+                topRows: false, edgeZone: x == close.Bounds.Width - 1));
+        }
+        var closeTop = close.TranslatePoint(new Point(close.Bounds.Width / 2, 1), window);
+        Assert.NotNull(closeTop);
+        // The top resize band stays native across all three caption buttons.
+        Assert.Null(WindowCorners.HitTestRestoredFrame(window, closeTop.Value,
+            topRows: true, edgeZone: false));
+
+        var content = Assert.IsType<Border>(window.Content);
+        var contentPoint = content.TranslatePoint(new Point(content.Bounds.Width - 1, 16), window);
+        Assert.NotNull(contentPoint);
+        Assert.Equal(1, WindowCorners.HitTestRestoredFrame(window, contentPoint.Value,
+            topRows: false, edgeZone: true));
+        Assert.Null(WindowCorners.HitTestRestoredFrame(window, new Point(-1, -1),
+            topRows: false, edgeZone: true));
+    }
+
+    [AvaloniaTheory]
+    [InlineData(0, 180, 10)]
+    [InlineData(479, 180, 11)]
+    [InlineData(240, 379, 15)]
+    [InlineData(1, 180, 1)]
+    [InlineData(478, 180, 1)]
+    [InlineData(240, 378, 1)]
+    public void OnlyTheHairlineResizesWhileAdjacentContentReceivesInput(double x, double y, int expected)
+    {
+        using var session = new FrameSession();
+        using var renderedFrame = session.Window.CaptureRenderedFrame();
+        Assert.NotNull(renderedFrame);
+        Assert.Equal(expected, WindowCorners.HitTestRestoredFrame(session.Window, new Point(x, y),
+            topRows: false, edgeZone: true));
     }
 
     [AvaloniaFact]
