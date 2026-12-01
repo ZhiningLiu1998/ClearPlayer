@@ -229,6 +229,13 @@ function Invoke-DesignReviewJourney {
     Focus-Application
     Set-DesignWindowSize 1040 640
     Save-DesignLayout 'design-01-empty'
+    $result.designReview.windowStates = Test-WindowStateTransitions `
+        -ApplicationProcess $process -EvidenceDirectory $EvidenceDirectory `
+        -CaptureWindow { param($name) Save-DesignLayout $name }
+    Focus-Application
+    $result.designReview.windowDragging = Test-NativeWindowDragging `
+        -ApplicationProcess $process -EvidenceDirectory $EvidenceDirectory `
+        -CaptureWindow { param($name) Save-DesignLayout $name }
     $playlistToggle = Find-VisibleAppControl 'PlaylistButton'
     if ($null -ne $playlistToggle -and $playlistToggle.Current.IsEnabled) {
         Click-AppControl 'PlaylistButton'
@@ -343,6 +350,10 @@ function Invoke-DesignReviewJourney {
         return $true
     }
     $handle = [IntPtr]$designDialog.Current.NativeWindowHandle
+    if (('ClearBackdropFixture' -as [type]) -and [ClearBackdropFixture]::IsRunning) {
+        [ClearBackdropFixture]::PlaceBehind($handle)
+        Start-Sleep -Milliseconds 100
+    }
     Save-WindowImage 'design-06-shortcuts' -Handle $handle | Out-Null
     if ($Scenario -eq 'frosted-glass' -and -not $result.frostedGlass.switchVisible) {
         $frostText = [Windows.Automation.PropertyCondition]::new(
@@ -437,4 +448,74 @@ function Invoke-DesignReviewJourney {
     $result.designReview.status = 'passed'
     $result.checks.Add('Playback stays centered and visible controls do not overlap at normal, medium, small, mini and full-screen sizes, including the playlist.')
     $result.checks.Add('Real Windows screenshots capture the empty state, film playback, playlist, menus, keyboard shortcuts, hover, keyboard focus and invalid-media error for independent visual review.')
+}
+
+function Test-StartupErrorWindow {
+    param([string] $ApplicationDirectory)
+    if (-not $process.HasExited) { throw 'Close the player before testing its missing-engine error window.' }
+    $nativeDirectory = Join-Path $ApplicationDirectory 'libvlc'
+    $heldDirectory = Join-Path $ApplicationDirectory 'libvlc-missing-engine-fixture'
+    $startupProcess = $null
+    $startupOut = $null
+    $startupErr = $null
+    $startupReport = [ordered]@{
+        status = 'running'
+        fixture = 'Original packaged executable; native VLC directory temporarily removed in the disposable unpacked test copy.'
+        processId = $null
+        exitCode = $null
+    }
+    Move-Item -LiteralPath $nativeDirectory -Destination $heldDirectory
+    try {
+        $startupInfo = [Diagnostics.ProcessStartInfo]::new((Join-Path $ApplicationDirectory 'ClearPlayer.exe'))
+        $startupInfo.WorkingDirectory = $ApplicationDirectory
+        $startupInfo.UseShellExecute = $false
+        $startupInfo.RedirectStandardOutput = $true
+        $startupInfo.RedirectStandardError = $true
+        $startupProcess = [Diagnostics.Process]::Start($startupInfo)
+        $startupReport.processId = $startupProcess.Id
+        $startupOut = $startupProcess.StandardOutput.ReadToEndAsync()
+        $startupErr = $startupProcess.StandardError.ReadToEndAsync()
+        $startupTimer = [Diagnostics.Stopwatch]::StartNew()
+        do {
+            $startupProcess.Refresh()
+            if ($startupProcess.HasExited) { throw 'The missing-engine fixture exited before showing its error window.' }
+            if ($startupProcess.MainWindowHandle -ne [IntPtr]::Zero) { break }
+            Start-Sleep -Milliseconds 100
+        } while ($startupTimer.Elapsed.TotalSeconds -lt 15)
+        if ($startupProcess.MainWindowHandle -eq [IntPtr]::Zero) { throw 'The missing-engine error window did not open.' }
+        $startupHandle = $startupProcess.MainWindowHandle
+        [ClearPlayerSmokeWindow]::SetForegroundWindow($startupHandle) | Out-Null
+        if ('ClearBackdropFixture' -as [type]) { [ClearBackdropFixture]::StartBehind($startupHandle) }
+        Start-Sleep -Milliseconds 400
+        $startupRoot = [Windows.Automation.AutomationElement]::FromHandle($startupHandle)
+        $startupText = @($startupRoot.FindAll([Windows.Automation.TreeScope]::Descendants,
+            [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name })
+        if (-not ($startupText -match 'ClearPlayer could not start its playback engine')) {
+            throw 'The missing-engine fixture did not show the intended startup error.'
+        }
+        Save-WindowImage 'design-12-startup-error' -Handle $startupHandle | Out-Null
+        if (-not $startupProcess.CloseMainWindow() -or -not $startupProcess.WaitForExit(10000)) {
+            throw 'The startup error window did not close normally.'
+        }
+        $startupReport.exitCode = $startupProcess.ExitCode
+        if ($startupProcess.ExitCode -ne 0) { throw 'Closing the startup error window returned a nonzero exit code.' }
+        $startupReport.status = 'passed'
+    } catch {
+        $startupReport['error'] = $_.Exception.Message
+        throw
+    } finally {
+        if ('ClearBackdropFixture' -as [type]) { [ClearBackdropFixture]::Stop() }
+        if ($null -ne $startupProcess) {
+            if (-not $startupProcess.HasExited) {
+                $startupProcess.Kill($true)
+                $startupProcess.WaitForExit()
+            }
+            if ($null -ne $startupOut) { $startupOut.GetAwaiter().GetResult() | Set-Content "$EvidenceDirectory/startup-error.stdout.log" }
+            if ($null -ne $startupErr) { $startupErr.GetAwaiter().GetResult() | Set-Content "$EvidenceDirectory/startup-error.stderr.log" }
+            $startupProcess.Dispose()
+        }
+        Move-Item -LiteralPath $heldDirectory -Destination $nativeDirectory
+        $startupReport | ConvertTo-Json -Depth 5 | Set-Content "$EvidenceDirectory/startup-error.json" -Encoding utf8
+    }
+    return $startupReport
 }

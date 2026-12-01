@@ -460,6 +460,25 @@ public sealed class MainWindowTests
     }
 
     [AvaloniaFact]
+    public void RoundedVolumeTrackRemainsClickableOverItsFilledPart()
+    {
+        using var session = new WindowSession();
+        session.Window.OpenFiles([session.CreateFile("volume-click.mp4")]);
+        session.Engine.SetVolume(100);
+        Flush();
+        var slider = Control<Slider>(session.Window, "VolumeSlider");
+        var point = slider.TranslatePoint(new Point(slider.Bounds.Width / 2, slider.Bounds.Height / 2), session.Window);
+        Assert.NotNull(point);
+
+        session.Window.MouseDown(point.Value, MouseButton.Left);
+        session.Window.MouseUp(point.Value, MouseButton.Left);
+        Flush();
+
+        Assert.InRange(session.Engine.Snapshot.Volume, 45, 55);
+        Assert.False(session.Engine.Snapshot.IsMuted);
+    }
+
+    [AvaloniaFact]
     public void ClickingTheSeekBarSeeksWithinTheMedia()
     {
         using var session = new WindowSession();

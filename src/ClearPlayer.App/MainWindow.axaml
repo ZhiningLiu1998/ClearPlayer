@@ -47,11 +47,16 @@
     <Style Selector="Slider.media:pointerover /template/ Thumb, Slider.media:focus /template/ Thumb, Slider.media:pressed /template/ Thumb">
       <Setter Property="Opacity" Value="1" />
     </Style>
+    <!-- Pill tracks: the value fill draws over the track, so its end is a clean cap at the position. -->
     <Style Selector="Slider.media /template/ RepeatButton#PART_DecreaseButton">
       <Setter Property="Margin" Value="0,0,-6,0" />
+      <Setter Property="ZIndex" Value="1" />
     </Style>
     <Style Selector="Slider.media /template/ RepeatButton#PART_IncreaseButton">
-      <Setter Property="Margin" Value="-6,0,0,0" />
+      <Setter Property="Margin" Value="-8,0,0,0" />
+    </Style>
+    <Style Selector="Slider.media /template/ RepeatButton /template/ Border#TrackBackground">
+      <Setter Property="CornerRadius" Value="2" />
     </Style>
     <Style Selector="TextBlock.time">
       <Setter Property="FontSize" Value="{StaticResource CaptionFontSize}" />
@@ -326,7 +331,7 @@
           </Grid>
         </Grid>
         <ProgressBar x:Name="ProgressStrip" IsVisible="False" Height="3" MinHeight="3" VerticalAlignment="Bottom"
-                     Minimum="0" Maximum="1" CornerRadius="0" Background="{DynamicResource TrackBrush}"
+                     Minimum="0" Maximum="1" CornerRadius="1.5" Background="{DynamicResource TrackBrush}"
                      Foreground="{DynamicResource TrackFillBrush}" AutomationProperties.Name="Playback progress" />
       </Panel>
     </Border>

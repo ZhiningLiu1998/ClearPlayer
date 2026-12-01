@@ -165,8 +165,9 @@ public static class SystemBackdropPolicy
     /// The adapters and their output monitors are read once per process; the window's monitor is looked up on every
     /// read, so a move to a monitor of another adapter applies at the next refresh.
     /// </summary>
+    /// <summary>Also used by <see cref="WindowCorners"/>.</summary>
     [SupportedOSPlatform("windows")]
-    private static GraphicsCapability ReadWindowsGraphics(TopLevel topLevel)
+    internal static GraphicsCapability ReadWindowsGraphics(TopLevel topLevel)
     {
         if (!s_adaptersRead)
         {

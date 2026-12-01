@@ -78,9 +78,23 @@ The same in both themes: `AccentBrush` `#4C8DFF` (focus ring, drop outline), `Ac
 
 - Spacing on a 4 px grid (4, 8, 12, 16, 24, 32); window edges 16 px, 12 px in small windows. A few
   insets are set so text lines up with a glyph edge, such as 10 px between a 20 px icon and its text.
-- Radius: `ControlCornerRadius` 6 for buttons, fields, rows, menu items and tooltips;
-  `OverlayCornerRadius` 10 for menus, dialogs and cards; 4 for keycaps. ClearPlayer's play, previous
-  and next buttons are round.
+- No visible right angle: every shape that stands on its own is rounded. `ControlCornerRadius` 6
+  for buttons, fields, rows, menu items, header cells and tooltips; `OverlayCornerRadius` 10 for
+  menus, dialogs, cards and drop zones; 4 for keycaps; half the thickness (a pill) for slider tracks,
+  progress fills and scroll bar thumbs and tracks; 8 for the window outline on Windows. ClearPlayer's
+  play, previous and next buttons are round, and a focus ring is the shape's radius + 2.
+- Straight on purpose: seams between flush full-width or full-height bands (title bar, toolbar,
+  control bar, banners, list area, sidebar) and their T-junctions; the media picture, which is never
+  cropped; rows cut by a scroll edge; system-owned UI such as file pickers and caption buttons; and
+  windows that are maximized or full screen, whose edges are the screen's.
+- Window outline (`Appearance/WindowCorners.cs`, registered once by each app). macOS rounds titled
+  windows itself. Windows 11 with a hardware graphics adapter rounds the window with its own
+  antialiased corners and shadow, on request. On Windows 10 and where the monitor's adapter is
+  software or unknown (virtual machines), the window gets a rounded window region on its visible
+  frame (inside the invisible resize borders, which stay usable). The region is not antialiased and
+  the window has no system shadow there. The region follows resizing, DPI and state changes and is
+  removed while the window is maximized, full screen or minimized. Native caption, snapping and
+  resizing are unchanged.
 - Icon buttons 32 px, small icon buttons 28 px, both with 20 px icons. Push and primary buttons 32 px
   high, at least 80 px wide, 16 px side padding. Text actions 28 px high. List rows 32 px, menu
   items 28 px.

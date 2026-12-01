@@ -271,10 +271,29 @@
     <Setter Property="CornerRadius" Value="{StaticResource OverlayCornerRadius}" />
     <Setter Property="Padding" Value="4" />
   </Style>
+  <!-- Menu items: radius 6 highlight inside the 4 px menu inset. -->
+  <Style Selector="MenuItem">
+    <Setter Property="CornerRadius" Value="{StaticResource ControlCornerRadius}" />
+  </Style>
+  <Style Selector="MenuItem /template/ Border#PART_LayoutRoot">
+    <Setter Property="CornerRadius" Value="{StaticResource ControlCornerRadius}" />
+  </Style>
   <Style Selector="MenuFlyoutPresenter Separator, ContextMenu Separator">
     <Setter Property="Background" Value="{DynamicResource SeparatorBrush}" />
   </Style>
   <Style Selector="ToolTip">
     <Setter Property="CornerRadius" Value="{StaticResource ControlCornerRadius}" />
+  </Style>
+
+  <!-- Scroll bars: pill thumb and track, thin or expanded. -->
+  <Style Selector="ScrollBar /template/ Thumb">
+    <Setter Property="CornerRadius" Value="6" />
+  </Style>
+  <Style Selector="ScrollBar /template/ Thumb /template/ Border">
+    <Setter Property="CornerRadius" Value="6" />
+  </Style>
+  <Style Selector="ScrollBar /template/ Rectangle#TrackRect">
+    <Setter Property="RadiusX" Value="6" />
+    <Setter Property="RadiusY" Value="6" />
   </Style>
 </Styles>

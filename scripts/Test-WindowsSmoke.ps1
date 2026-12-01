@@ -250,6 +250,7 @@ function Save-WindowImage {
     try {
         $graphics.CopyFromScreen($rect.Left, $rect.Top, 0, 0, $bitmap.Size)
         $bitmap.Save((Join-Path $EvidenceDirectory "$Name.png"), [Drawing.Imaging.ImageFormat]::Png)
+        Save-WindowGeometry -WindowHandle $Handle -Path (Join-Path $EvidenceDirectory "$Name-window.json")
         $samples = [Collections.Generic.List[int]]::new()
         # The middle of the window is the video surface, clear of transport and title bars.
         for ($y = [int]($height * 0.25); $y -lt [int]($height * 0.60); $y += 6) {
@@ -296,6 +297,7 @@ function Close-ApplicationCleanly {
 . (Join-Path $PSScriptRoot 'Windows-BackdropChecks.ps1')
 . (Join-Path $PSScriptRoot 'Windows-SmokeBackdrop.ps1')
 . (Join-Path $PSScriptRoot 'Windows-BackdropState.ps1')
+. (Join-Path $PSScriptRoot 'Windows-WindowGeometry.ps1')
 
 $temporary = Join-Path ([IO.Path]::GetTempPath()) "ClearPlayer-smoke-$([Guid]::NewGuid().ToString('N'))"
 $process = $null
@@ -366,12 +368,14 @@ try {
     if ($Scenario -eq 'design-review') {
         Invoke-DesignReviewJourney
         Close-ApplicationCleanly
+        $result.startupError = Test-StartupErrorWindow -ApplicationDirectory $configs[0].Directory.FullName
         $result.passed = $true
         return
     }
     if ($Scenario -eq 'frosted-glass') {
         Invoke-BackdropPlayerJourney
         Close-ApplicationCleanly
+        $result.startupError = Test-StartupErrorWindow -ApplicationDirectory $configs[0].Directory.FullName
         $originalBackdrop = Get-Content "$EvidenceDirectory/backdrop/backdrop.json" -Raw | ConvertFrom-Json
         $result.reportedBackdropState = Invoke-BackdropStateProbe `
             -ApplicationDirectory $configs[0].Directory.FullName -ApplicationName ClearPlayer `

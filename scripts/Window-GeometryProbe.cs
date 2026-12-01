@@ -1,0 +1,233 @@
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+using System.Threading;
+
+// Test-side observations of the packaged application's native window.
+// A requested DWM corner preference is not evidence of visible rounding.
+public static class ClearWindowGeometryProbe
+{
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Rect
+    {
+        public int Left, Top, Right, Bottom;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Point
+    {
+        public int X, Y;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MouseInput
+    {
+        public int X, Y;
+        public uint Data, Flags, Time;
+        public UIntPtr ExtraInfo;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Input
+    {
+        public uint Type;
+        public MouseInput Mouse;
+    }
+
+    public sealed class CornerRow
+    {
+        public int Offset;
+        public int TopLeft, TopRight, BottomLeft, BottomRight;
+    }
+
+    public sealed class Observation
+    {
+        public Rect WindowBounds, FrameBounds, RegionBounds;
+        public uint Dpi;
+        public bool Maximized, Minimized;
+        public int FrameBoundsResult, CornerPreferenceResult, CornerPreference, RegionKind;
+        public List<CornerRow> RegionRows = new List<CornerRow>();
+        public List<CornerRow> VisibleFrameRows = new List<CornerRow>();
+    }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool GetWindowRect(IntPtr window, out Rect bounds);
+    [DllImport("user32.dll")]
+    private static extern uint GetDpiForWindow(IntPtr window);
+    [DllImport("user32.dll")]
+    private static extern bool IsZoomed(IntPtr window);
+    [DllImport("user32.dll")]
+    private static extern bool IsIconic(IntPtr window);
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool PostMessage(IntPtr window, uint message, UIntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll")]
+    private static extern IntPtr SendMessageTimeout(IntPtr window, uint message, UIntPtr wParam,
+        IntPtr lParam, uint flags, uint timeout, out UIntPtr result);
+    [DllImport("user32.dll")]
+    private static extern IntPtr WindowFromPoint(Point point);
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetAncestor(IntPtr window, uint flags);
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern uint SendInput(uint count, Input[] inputs, int size);
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool SetWindowPos(IntPtr window, IntPtr insertAfter, int x, int y,
+        int width, int height, uint flags);
+    [DllImport("user32.dll")]
+    private static extern int GetWindowRgn(IntPtr window, IntPtr region);
+    [DllImport("gdi32.dll")]
+    private static extern IntPtr CreateRectRgn(int left, int top, int right, int bottom);
+    [DllImport("gdi32.dll")]
+    private static extern int GetRgnBox(IntPtr region, out Rect bounds);
+    [DllImport("gdi32.dll")]
+    private static extern bool PtInRegion(IntPtr region, int x, int y);
+    [DllImport("gdi32.dll")]
+    private static extern bool DeleteObject(IntPtr handle);
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmGetWindowAttribute(IntPtr window, int attribute, out Rect value, int size);
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmGetWindowAttribute(IntPtr window, int attribute, out int value, int size);
+
+    public static void RequestState(IntPtr window, int command)
+    {
+        // The same system commands used by the native caption and window menu.
+        if (command != 0xF030 && command != 0xF020 && command != 0xF120)
+            throw new ArgumentOutOfRangeException("command");
+        if (!PostMessage(window, 0x0112, new UIntPtr((uint)command), IntPtr.Zero))
+            throw new Win32Exception(Marshal.GetLastWin32Error(), "Cannot request the application window state.");
+    }
+
+    public static Point FindDragPoint(IntPtr window, int hitTest)
+    {
+        var geometry = Read(window);
+        var bounds = geometry.WindowBounds;
+        int scan = (int)Math.Ceiling(32 * geometry.Dpi / 96.0);
+        // Scan real on-screen points: both window-region hit testing and WM_NCHITTEST must agree.
+        // Do not send WM_NCLBUTTONDOWN directly; it would bypass the region's pointer hit area.
+        for (int dy = 0; dy < scan; dy++)
+            for (int dx = 0; dx < scan; dx++)
+            {
+                var point = new Point
+                {
+                    X = hitTest == 2 ? (bounds.Left + bounds.Right) / 2 + dx : bounds.Right - 1 - dx,
+                    Y = hitTest == 2 ? bounds.Top + dy :
+                        hitTest == 11 ? (bounds.Top + bounds.Bottom) / 2 + dy : bounds.Bottom - 1 - dy
+                };
+                if (GetAncestor(WindowFromPoint(point), 2) != window)
+                    continue;
+                var packed = new IntPtr(unchecked((int)(((uint)point.Y & 0xffff) << 16 | ((uint)point.X & 0xffff))));
+                UIntPtr actual;
+                if (SendMessageTimeout(window, 0x0084, UIntPtr.Zero, packed, 2, 500, out actual) != IntPtr.Zero
+                    && actual.ToUInt64() == (ulong)hitTest)
+                    return point;
+            }
+        throw new InvalidOperationException("No native pointer hit area found for hit test " + hitTest + ".");
+    }
+
+    public static void Drag(Point from, int dx, int dy)
+    {
+        if (!SetCursorPos(from.X, from.Y))
+            throw new Win32Exception(Marshal.GetLastWin32Error(), "Cannot position the test pointer.");
+        Thread.Sleep(80);
+        MouseButton(true);
+        try
+        {
+            Thread.Sleep(80);
+            for (int step = 1; step <= 6; step++)
+            {
+                if (!SetCursorPos(from.X + dx * step / 6, from.Y + dy * step / 6))
+                    throw new Win32Exception(Marshal.GetLastWin32Error(), "Cannot drag the test pointer.");
+                Thread.Sleep(50);
+            }
+        }
+        finally { MouseButton(false); }
+    }
+
+    public static void RestoreBounds(IntPtr window, Rect bounds)
+    {
+        if (!SetWindowPos(window, IntPtr.Zero, bounds.Left, bounds.Top,
+            bounds.Right - bounds.Left, bounds.Bottom - bounds.Top, 0x0014))
+            throw new Win32Exception(Marshal.GetLastWin32Error(), "Cannot restore test window bounds.");
+    }
+
+    public static void Click(Point point, bool right)
+    {
+        if (!SetCursorPos(point.X, point.Y))
+            throw new Win32Exception(Marshal.GetLastWin32Error(), "Cannot position the test pointer.");
+        MouseButton(true, right);
+        try { Thread.Sleep(60); }
+        finally { MouseButton(false, right); }
+    }
+
+    private static void MouseButton(bool down, bool right = false)
+    {
+        uint flags = right ? (down ? 0x0008u : 0x0010u) : (down ? 0x0002u : 0x0004u);
+        var input = new Input { Mouse = new MouseInput { Flags = flags } };
+        if (SendInput(1, new[] { input }, Marshal.SizeOf(typeof(Input))) != 1)
+            throw new Win32Exception(Marshal.GetLastWin32Error(), "Cannot send the test mouse button.");
+    }
+
+    public static Observation Read(IntPtr window)
+    {
+        var result = new Observation();
+        if (!GetWindowRect(window, out result.WindowBounds))
+            throw new Win32Exception(Marshal.GetLastWin32Error(), "Cannot measure the application window.");
+        result.Dpi = GetDpiForWindow(window);
+        result.Maximized = IsZoomed(window);
+        result.Minimized = IsIconic(window);
+        result.FrameBoundsResult = DwmGetWindowAttribute(window, 9, out result.FrameBounds, Marshal.SizeOf(typeof(Rect)));
+        result.CornerPreferenceResult = DwmGetWindowAttribute(window, 33, out result.CornerPreference, sizeof(int));
+        var region = CreateRectRgn(0, 0, 0, 0);
+        if (region == IntPtr.Zero)
+            throw new InvalidOperationException("Cannot allocate a region for the window geometry observation.");
+        try
+        {
+            result.RegionKind = GetWindowRgn(window, region);
+            if (result.RegionKind > 1)
+            {
+                GetRgnBox(region, out result.RegionBounds);
+                result.RegionRows = ReadRows(region, result.RegionBounds, result.Dpi);
+                if (result.FrameBoundsResult == 0)
+                {
+                    var frame = new Rect
+                    {
+                        Left = result.FrameBounds.Left - result.WindowBounds.Left,
+                        Top = result.FrameBounds.Top - result.WindowBounds.Top,
+                        Right = result.FrameBounds.Right - result.WindowBounds.Left,
+                        Bottom = result.FrameBounds.Bottom - result.WindowBounds.Top
+                    };
+                    result.VisibleFrameRows = ReadRows(region, frame, result.Dpi);
+                }
+            }
+        }
+        finally { DeleteObject(region); }
+        return result;
+    }
+
+    private static List<CornerRow> ReadRows(IntPtr region, Rect bounds, uint dpi)
+    {
+        var rows = new List<CornerRow>();
+        int limit = Math.Min((int)Math.Ceiling(24 * dpi / 96.0),
+            Math.Min(bounds.Right - bounds.Left, bounds.Bottom - bounds.Top) / 2);
+        for (int offset = 0; offset < limit; offset++)
+            rows.Add(new CornerRow
+            {
+                Offset = offset,
+                TopLeft = Inset(region, bounds.Left, bounds.Top + offset, 1, limit),
+                TopRight = Inset(region, bounds.Right - 1, bounds.Top + offset, -1, limit),
+                BottomLeft = Inset(region, bounds.Left, bounds.Bottom - offset - 1, 1, limit),
+                BottomRight = Inset(region, bounds.Right - 1, bounds.Bottom - offset - 1, -1, limit)
+            });
+        return rows;
+    }
+
+    private static int Inset(IntPtr region, int x, int y, int direction, int limit)
+    {
+        for (int offset = 0; offset < limit; offset++)
+            if (PtInRegion(region, x + direction * offset, y))
+                return offset;
+        return limit;
+    }
+}

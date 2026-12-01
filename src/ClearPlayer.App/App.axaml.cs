@@ -4,6 +4,7 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Clear.Appearance;
 
 namespace ClearPlayer.App;
 
@@ -13,6 +14,7 @@ public partial class App : Application
 
     public override void OnFrameworkInitializationCompleted()
     {
+        WindowCorners.Register();
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
             desktop.MainWindow = CreateMainWindow(desktop.Args ?? []);
         base.OnFrameworkInitializationCompleted();
