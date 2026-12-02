@@ -609,9 +609,17 @@ public sealed class MainWindowTests
         // Opening moves focus to the first row that can take it; the disabled switch cannot.
         Assert.True(shortcuts.IsFocused, "Opening Settings did not focus its first available row.");
         Assert.True(session.Window.Backdrop.Preferred);
+        // On Windows the flyout is a window of its own; the headless host keeps it in the window's overlay.
+        // Either way every row lies inside the surface that shows it.
         var popup = TopLevel.GetTopLevel(frost);
         Assert.NotNull(popup);
-        Assert.NotSame(session.Window, popup);
+        foreach (var row in new Avalonia.Controls.Control[] { frost, reason, shortcuts })
+        {
+            var origin = row.TranslatePoint(default, popup);
+            Assert.NotNull(origin);
+            Assert.InRange(origin.Value.X, -0.5, popup.ClientSize.Width - row.Bounds.Width + 0.5);
+            Assert.InRange(origin.Value.Y, -0.5, popup.ClientSize.Height - row.Bounds.Height + 0.5);
+        }
         SaveScreenshot(popup, "settings-restricted");
 
         // Escape closes the flyout from its focused row.
