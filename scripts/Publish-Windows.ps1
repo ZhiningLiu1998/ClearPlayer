@@ -137,8 +137,10 @@ try {
         nativeVlcPackage = $vlcLibrary[0]
         applicationProductVersion = $productVersion
         applicationProductName = $applicationVersion.ProductName
+        applicationFileVersion = $applicationVersion.FileVersion
         launcherProductName = $launcherVersion.ProductName
         launcherDescription = $launcherVersion.FileDescription
+        launcherFileVersion = $launcherVersion.FileVersion
         sourceCommit = $sourceCommit
         buildRunId = $env:GITHUB_RUN_ID
         nativeFileCount = @($nativeManifest).Count

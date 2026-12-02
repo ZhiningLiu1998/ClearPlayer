@@ -4,7 +4,7 @@ LarryPlayer and LarryZip share one visual standard. Its values live in
 `src/<App>.App/Styles/LarryFoundation.axaml`, which is identical in both repositories; this file
 explains them. Each app keeps its own layout and the components only it has.
 
-The standard uses the Larry design language (LarryTools `design/apple/spec.md`, Windows values): one
+The standard uses the LarryTools design language (`design/apple/spec.md`, Windows values): one
 low-saturation graphite accent, muted status colours, glass in the chrome only, and every general
 preference in one Settings flyout. The values are copied, not shared at run time; the apps depend on
 nothing outside their own package.
@@ -12,7 +12,7 @@ nothing outside their own package.
 ## Using it
 
 - Add `<StyleInclude Source="/Styles/LarryFoundation.axaml" />` as the first entry of
-  `Application.Styles`. It loads `FluentTheme` with the Larry palette, so the app does not load
+  `Application.Styles`. It loads `FluentTheme` with the LarryTools palette, so the app does not load
   Fluent itself.
 - Read theme brushes (the Light and Dark keys below) with `DynamicResource`, so they follow the
   theme and live changes. A `StaticResource` to one of them from window or control markup does not
@@ -59,7 +59,7 @@ nothing outside their own package.
 | `TrackBrush`, `ThumbBrush` | `#C6C6C6`, `#FFFFFF` | `#4E4E4E`, `#E6E6E6` | Slider, progress and switch tracks; slider and switch thumbs |
 
 Color marks state, errors and the one primary action of a view; everything else is neutral. Status
-colours are glyphs and short text on opaque surfaces, never backgrounds. Contrast, as in Larry: text on
+colours are glyphs and short text on opaque surfaces, never backgrounds. Contrast, as in LarryTools: text on
 the selection 9.56 light and 7.36 dark; the accent with its foreground 6.51 and 8.23; secondary text
 on content 4.67 and 6.48. The primary button is 88 % opaque under the pointer.
 
@@ -122,7 +122,7 @@ Each app's `Controls/Icon.cs` (the same code) strokes `Data` at 1.5 px with roun
 and fills `FillData` without an outline, scaled from `DesignSize` (default 20). Glyphs are drawn
 on a 20-unit grid, so one unit is one pixel at 100 %: straight strokes sit on n.25 or n.75, and
 filled shapes keep their straight edges on whole units where the shape allows. Smaller marks use their own grid at their own size (16, 14, 12).
-`IconInfo`, `IconError`, `IconClose` and `IconSettings` (Larry's gear) are shared; a meaning that
+`IconInfo`, `IconError`, `IconClose` and `IconSettings` (the LarryTools gear) are shared; a meaning that
 already has a glyph reuses it.
 
 ## States
@@ -173,7 +173,7 @@ shows them below the list. A one-click destructive action offers Undo in its ban
 Opaque `SurfaceElevatedBrush` with a `SeparatorBrush` outline, never glass: menus and flyouts have
 radius 10 and a 4 px inset, 28 px items with radius 6 and hairline separators; tooltips have radius 7.
 Avalonia draws a pop-up in a window of its own that ends at the menu's edge, so pop-ups carry no
-shadow (Larry's WPF menus have a light one); the in-window password card has Larry's shadow. Disabled
+shadow (the LarryTools WPF menus have a light one); the in-window password card has the LarryTools shadow. Disabled
 menu items are shown at 40 %. LarryPlayer marks the current choice with an `AccentBrush` checkmark and
 shows dimmed section titles.
 
@@ -199,7 +199,7 @@ later) and the behind-window effect view on macOS. There is no blur inside the a
 capture and no animation; dialogs stay opaque.
 
 - Chrome takes the frost, content does not: LarryPlayer's control bar and playlist and LarryZip's
-  toolbar and footer take `GlassBaseBrush`, the chrome colour at 82 % as in Larry. The video canvas,
+  toolbar and footer take `GlassBaseBrush`, the chrome colour at 82 % as in LarryTools. The video canvas,
   the file list, banners, cards, fields, menus, flyouts and tooltips keep their opaque surfaces, and
   every state keeps its usual token on top of the tint. Text on chrome is `TextPrimaryBrush` or
   `ChromeSecondaryBrush`, never `TextSecondaryBrush` or a status colour.
@@ -225,7 +225,7 @@ capture and no animation; dialogs stay opaque.
   line under it; `BindSwitch(button, reason)` gives them their name, state and text. Both are hidden
   where the frost can never work (Windows 10, a platform without blur). While a system setting turns
   it off, the switch is disabled and the line, and the switch's help text for assistive technology,
-  say why. Unlike the Larry spec, which follows the system setting only, the apps keep this switch
+  say why. Unlike the LarryTools spec, which follows the system setting only, the apps keep this switch
   so a saved choice is never lost. The choice is on by default and saved per app in
   `%LOCALAPPDATA%\<App>\settings.json` only when it changes. While that file does not exist, the app
   reads the file of its earlier name (`ClearPlayer` or `ClearArchive`), which it never changes.
