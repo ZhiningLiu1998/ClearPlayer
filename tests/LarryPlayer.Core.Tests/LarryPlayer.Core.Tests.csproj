@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.0.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5">
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+    <PackageReference Include="VideoLAN.LibVLC.Windows" Version="3.0.24" Condition="'$(OS)' == 'Windows_NT'" />
+    <ProjectReference Include="../../src/LarryPlayer.Core/LarryPlayer.Core.csproj" />
+    <Using Include="Xunit" />
+    <None Include="../LarryPlayer.App.Tests/Fixtures/playback.mp4" Link="Fixtures/playback.mp4" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Fixtures/hevc.mp4;Fixtures/vp9.webm;Fixtures/av1.mkv;Fixtures/subtitle-background.mp4" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

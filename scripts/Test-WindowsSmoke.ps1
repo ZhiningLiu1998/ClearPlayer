@@ -22,7 +22,7 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Text;
-public static class ClearPlayerSmokeWindow
+public static class LarryPlayerSmokeWindow
 {
     [StructLayout(LayoutKind.Sequential)]
     public struct Rect { public int Left, Top, Right, Bottom; }
@@ -181,8 +181,8 @@ function Find-VisibleAppControl {
 
 function Assert-ApplicationForeground {
     $foregroundProcess = [uint32]0
-    [ClearPlayerSmokeWindow]::GetWindowThreadProcessId(
-        [ClearPlayerSmokeWindow]::GetForegroundWindow(), [ref] $foregroundProcess
+    [LarryPlayerSmokeWindow]::GetWindowThreadProcessId(
+        [LarryPlayerSmokeWindow]::GetForegroundWindow(), [ref] $foregroundProcess
     ) | Out-Null
     if ($foregroundProcess -ne $process.Id) {
         throw 'The application must have focus before sending native keyboard or mouse input.'
@@ -192,7 +192,7 @@ function Assert-ApplicationForeground {
 function Send-ApplicationKey {
     param([ushort] $VirtualKey, [string] $Name)
     Assert-ApplicationForeground
-    [ClearPlayerSmokeWindow]::PressKey($VirtualKey)
+    [LarryPlayerSmokeWindow]::PressKey($VirtualKey)
     $result.nativeInput.Add([ordered]@{
         action = 'key-down-and-up'
         name = $Name
@@ -204,13 +204,13 @@ function Send-ApplicationKey {
 function Move-PointerInVideo {
     param([double] $Horizontal, [double] $Vertical)
     Assert-ApplicationForeground
-    $rect = [ClearPlayerSmokeWindow+Rect]::new()
-    if (-not [ClearPlayerSmokeWindow]::GetWindowRect($process.MainWindowHandle, [ref] $rect)) {
+    $rect = [LarryPlayerSmokeWindow+Rect]::new()
+    if (-not [LarryPlayerSmokeWindow]::GetWindowRect($process.MainWindowHandle, [ref] $rect)) {
         throw 'Could not locate the video window before moving the pointer.'
     }
     $x = [int]($rect.Left + ($rect.Right - $rect.Left) * $Horizontal)
     $y = [int]($rect.Top + ($rect.Bottom - $rect.Top) * $Vertical)
-    if (-not [ClearPlayerSmokeWindow]::SetCursorPos($x, $y)) {
+    if (-not [LarryPlayerSmokeWindow]::SetCursorPos($x, $y)) {
         throw 'Could not move the pointer inside the native video surface.'
     }
     $result.nativeInput.Add([ordered]@{
@@ -251,8 +251,8 @@ function Set-TestPlaybackMuted {
 
 function Save-WindowImage {
     param([string] $Name, [IntPtr] $Handle = $process.MainWindowHandle)
-    $rect = [ClearPlayerSmokeWindow+Rect]::new()
-    if (-not [ClearPlayerSmokeWindow]::GetWindowRect($Handle, [ref] $rect)) {
+    $rect = [LarryPlayerSmokeWindow+Rect]::new()
+    if (-not [LarryPlayerSmokeWindow]::GetWindowRect($Handle, [ref] $rect)) {
         throw 'Could not read the application window rectangle.'
     }
     $width = $rect.Right - $rect.Left
@@ -317,11 +317,11 @@ function Close-ApplicationCleanly {
 . (Join-Path $PSScriptRoot 'Windows-BackdropState.ps1')
 . (Join-Path $PSScriptRoot 'Windows-WindowGeometry.ps1')
 
-$temporary = Join-Path ([IO.Path]::GetTempPath()) "ClearPlayer-smoke-$([Guid]::NewGuid().ToString('N'))"
+$temporary = Join-Path ([IO.Path]::GetTempPath()) "LarryPlayer-smoke-$([Guid]::NewGuid().ToString('N'))"
 $process = $null
 $stdoutTask = $null
 $stderrTask = $null
-$backdropSettingsSnapshot = if ($Scenario -eq 'frosted-glass') { Backup-BackdropSettings 'ClearPlayer' } else { $null }
+$backdropSettingsSnapshot = if ($Scenario -eq 'frosted-glass') { Backup-BackdropSettings 'LarryPlayer' } else { $null }
 $dragHelpers = [Collections.Generic.List[object]]::new()
 $result = [ordered]@{
     startedUtc = [DateTimeOffset]::UtcNow.ToString('o')
@@ -365,7 +365,7 @@ try {
         productVersion = $vlcVersion.ProductVersion
     }
     $fixture = Join-Path $temporary 'playback.mp4'
-    Copy-Item (Join-Path $PSScriptRoot '../tests/ClearPlayer.App.Tests/Fixtures/playback.mp4') $fixture
+    Copy-Item (Join-Path $PSScriptRoot '../tests/LarryPlayer.App.Tests/Fixtures/playback.mp4') $fixture
     $start = [Diagnostics.ProcessStartInfo]::new($executable)
     $start.WorkingDirectory = $configs[0].Directory.FullName
     $start.UseShellExecute = $false
@@ -380,8 +380,8 @@ try {
         $process.Refresh()
         $process.MainWindowHandle -ne [IntPtr]::Zero
     }
-    [ClearPlayerSmokeWindow]::ShowWindow($process.MainWindowHandle, 9) | Out-Null
-    [ClearPlayerSmokeWindow]::SetForegroundWindow($process.MainWindowHandle) | Out-Null
+    [LarryPlayerSmokeWindow]::ShowWindow($process.MainWindowHandle, 9) | Out-Null
+    [LarryPlayerSmokeWindow]::SetForegroundWindow($process.MainWindowHandle) | Out-Null
     $window = [Windows.Automation.AutomationElement]::FromHandle($process.MainWindowHandle)
     if ($Scenario -eq 'design-review') {
         Invoke-DesignReviewJourney
@@ -396,7 +396,7 @@ try {
         $result.startupError = Test-StartupErrorWindow -ApplicationDirectory $configs[0].Directory.FullName
         $originalBackdrop = Get-Content "$EvidenceDirectory/backdrop/backdrop.json" -Raw | ConvertFrom-Json
         $result.reportedBackdropState = Invoke-BackdropStateProbe `
-            -ApplicationDirectory $configs[0].Directory.FullName -ApplicationName ClearPlayer `
+            -ApplicationDirectory $configs[0].Directory.FullName -ApplicationName LarryPlayer `
             -EvidenceDirectory "$EvidenceDirectory/reported-backdrop-state" `
             -ExpectedPackageCommit $ExpectedPackageCommit -OriginalWindowEnvironment $originalBackdrop.windowEnvironment `
             -ExpectOpaque:($result.frostedGlass.status -eq 'unsupported')
@@ -484,15 +484,15 @@ try {
         throw $keyboardFailure
     }
 
-    $normalRect = [ClearPlayerSmokeWindow+Rect]::new()
-    if (-not [ClearPlayerSmokeWindow]::GetWindowRect($process.MainWindowHandle, [ref] $normalRect)) {
+    $normalRect = [LarryPlayerSmokeWindow+Rect]::new()
+    if (-not [LarryPlayerSmokeWindow]::GetWindowRect($process.MainWindowHandle, [ref] $normalRect)) {
         throw 'Could not record the normal window size.'
     }
     Assert-ApplicationForeground
     Save-InteractionState 'before-native-video-click'
     $nativeX = [int]($normalRect.Left + ($normalRect.Right - $normalRect.Left) * 0.5)
     $nativeY = [int]($normalRect.Top + ($normalRect.Bottom - $normalRect.Top) * 0.4)
-    [ClearPlayerSmokeWindow]::ClickAt($nativeX, $nativeY)
+    [LarryPlayerSmokeWindow]::ClickAt($nativeX, $nativeY)
     $result.nativeInput.Add([ordered]@{
         action = 'native-video-click'
         x = $nativeX
@@ -554,7 +554,7 @@ try {
     Save-WindowImage 'fullscreen-pointer-revealed' | Out-Null
     $point = $playButton.GetClickablePoint()
     Assert-ApplicationForeground
-    [ClearPlayerSmokeWindow]::ClickAt([int]$point.X, [int]$point.Y)
+    [LarryPlayerSmokeWindow]::ClickAt([int]$point.X, [int]$point.Y)
     $result.nativeInput.Add([ordered]@{
         action = 'control-click'
         automationId = 'PlayPauseButton'
@@ -567,12 +567,12 @@ try {
     Send-ApplicationKey -VirtualKey 0x1B -Name Escape
     Wait-For -Description 'restoring the normal window after full screen' -Condition {
         $button = Find-VisibleAppControl 'FullscreenButton'
-        $rect = [ClearPlayerSmokeWindow+Rect]::new()
+        $rect = [LarryPlayerSmokeWindow+Rect]::new()
         $null -ne $button -and
         ([Windows.Automation.TogglePattern]$button.GetCurrentPattern(
             [Windows.Automation.TogglePattern]::Pattern
         )).Current.ToggleState -eq [Windows.Automation.ToggleState]::Off -and
-        [ClearPlayerSmokeWindow]::GetWindowRect($process.MainWindowHandle, [ref] $rect) -and
+        [LarryPlayerSmokeWindow]::GetWindowRect($process.MainWindowHandle, [ref] $rect) -and
         [Math]::Abs(($rect.Right - $rect.Left) - ($normalRect.Right - $normalRect.Left)) -le 2 -and
         [Math]::Abs(($rect.Bottom - $rect.Top) - ($normalRect.Bottom - $normalRect.Top)) -le 2
     }
@@ -607,10 +607,10 @@ try {
     $queuedMedia = Join-Path $temporary 'Queued video 文件.mp4'
     $subtitleFile = Join-Path $temporary 'External captions 字幕.srt'
     Copy-Item $fixture $droppedMedia
-    Copy-Item (Join-Path $PSScriptRoot '../tests/ClearPlayer.Core.Tests/Fixtures/subtitle-background.mp4') $queuedMedia
-    [IO.File]::WriteAllText($subtitleFile, "1`n00:00:00,000 --> 00:00:59,000`nClearPlayer native file-drop subtitle`n")
-    $rect = [ClearPlayerSmokeWindow+Rect]::new()
-    if (-not [ClearPlayerSmokeWindow]::GetWindowRect($process.MainWindowHandle, [ref] $rect)) {
+    Copy-Item (Join-Path $PSScriptRoot '../tests/LarryPlayer.Core.Tests/Fixtures/subtitle-background.mp4') $queuedMedia
+    [IO.File]::WriteAllText($subtitleFile, "1`n00:00:00,000 --> 00:00:59,000`nLarryPlayer native file-drop subtitle`n")
+    $rect = [LarryPlayerSmokeWindow+Rect]::new()
+    if (-not [LarryPlayerSmokeWindow]::GetWindowRect($process.MainWindowHandle, [ref] $rect)) {
         throw 'Could not locate the application for file dragging.'
     }
     $videoX = [int]($rect.Left + ($rect.Right - $rect.Left) * 0.3)

@@ -98,7 +98,7 @@ internal static class BackdropStateProbe
     {
         var hwnd = window.TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
         var monitor = OperatingSystem.IsWindows() ? MonitorFromWindow(hwnd, 2) : IntPtr.Zero;
-        var policy = app.GetType("Clear.Appearance.SystemBackdropPolicy")!;
+        var policy = app.GetType("Larry.Appearance.SystemBackdropPolicy")!;
         // Inspect the production decision and its cached inputs, without substituting a policy.
         var capability = OperatingSystem.IsWindows()
             ? policy.GetMethod("ReadWindowsGraphics", BindingFlags.NonPublic | BindingFlags.Static)!

@@ -1,4 +1,4 @@
-# ClearPlayer
+# LarryPlayer
 
 A minimal video player for Windows 10 and 11 (x64), built with .NET 10, Avalonia and LibVLC.
 It plays local files. There are no accounts, telemetry or ads.
@@ -6,13 +6,13 @@ It plays local files. There are no accounts, telemetry or ads.
 ## Features
 
 - Open files with **Open files…** (Ctrl+O), drag and drop, or the command line:
-  `ClearPlayer.exe "C:\Videos\movie.mkv"`. A dropped folder is queued in name order
+  `LarryPlayer.exe "C:\Videos\movie.mkv"`. A dropped folder is queued in name order
   (Episode 2 before Episode 10).
 - Play, pause, seek, volume, mute, and speed from 0.25× to 4×.
 - Choose audio and subtitle tracks, or add a subtitle file (`.srt`, `.ass`, `.ssa`, `.vtt`, `.sub`, `.idx`, `.smi`).
 - Playlist with previous and next; playback continues with the next file.
 - Each file resumes where you stopped. Positions of the latest 200 files are stored on this computer in
-  `%LOCALAPPDATA%\ClearPlayer\history.json`.
+  `%LOCALAPPDATA%\LarryPlayer\history.json`.
 - Full screen, where the controls hide while a video plays and return when the pointer moves in the
   window, and a mini player that stays on top of other windows.
 - Frosted glass on Windows 11 with a hardware graphics adapter: the control bar and playlist can show
@@ -44,10 +44,18 @@ It plays local files. There are no accounts, telemetry or ads.
 
 ## Download
 
-Download `ClearPlayer-<version>-win-x64.zip` from the
-[Releases](https://github.com/ZhiningLiu1998/ClearPlayer/releases) page, extract it and run
+The latest release is v0.1.2 on the [Releases](https://github.com/ZhiningLiu1998/LarryPlayer/releases)
+page. It was published before the rename: download `ClearPlayer-0.1.2-win-x64.zip`, extract it and run
 `ClearPlayer.exe`. .NET does not need to be installed. The package is not signed, so Windows SmartScreen
 may ask for confirmation.
+
+Packages with the new name, from version 0.1.4, are built by the manually started Windows workflow
+(see [Testing](#testing)) and kept as workflow artifacts for 3 days; none has been released yet.
+
+Upgrading from ClearPlayer: while `%LOCALAPPDATA%\LarryPlayer` has no `history.json` or `settings.json`
+yet, LarryPlayer reads that file from `%LOCALAPPDATA%\ClearPlayer`, so resume positions carry over, and
+so does the frosted glass choice if an earlier test build saved one. It never changes or deletes the
+old files.
 
 ## Build from source
 
@@ -55,10 +63,10 @@ On Windows with PowerShell 7 and the .NET SDK version in `global.json`:
 
 ```powershell
 ./scripts/Build.ps1            # restore, build and run the tests
-./scripts/Publish-Windows.ps1  # creates artifacts/ClearPlayer-<version>-win-x64.zip
+./scripts/Publish-Windows.ps1  # creates artifacts/LarryPlayer-<version>-win-x64.zip
 ```
 
-The interface follows the design standard shared with ClearArchive, described in
+The interface follows the design standard shared with LarryZip, described in
 [docs/DESIGN.md](docs/DESIGN.md).
 
 ## Testing
@@ -71,7 +79,7 @@ candidate after the local checks pass. A full run does the following:
    HEVC, VP9 and AV1 samples, and the UI tests, which drive the main window with a simulated player.
 2. `scripts/Publish-Windows.ps1` creates the portable ZIP and checks that the bundled VLC files are complete
    and the license documents are included.
-3. `scripts/Test-WindowsSmoke.ps1` extracts the ZIP and runs `ClearPlayer.exe` on the Windows desktop with
+3. `scripts/Test-WindowsSmoke.ps1` extracts the ZIP and runs `LarryPlayer.exe` on the Windows desktop with
    real keyboard, mouse and file-drag input. It checks that the video advances, pauses and resumes; that
    full screen hides the controls and brings them back when the pointer moves; that files dropped on the
    video and on the playlist open and queue; that an external subtitle can be turned off and on; and that
@@ -91,5 +99,5 @@ Not supported: HDR passthrough, DRM-protected media and network streams.
 
 ## License
 
-ClearPlayer is licensed under the GNU General Public License v3.0 or later; see [LICENSE](LICENSE).
+LarryPlayer is licensed under the GNU General Public License v3.0 or later; see [LICENSE](LICENSE).
 Bundled components and their licenses are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

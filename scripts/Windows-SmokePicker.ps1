@@ -1,16 +1,16 @@
 function Get-NativePickerControls {
     param([IntPtr] $Handle)
-    foreach ($child in @($Handle) + [ClearPlayerSmokeWindow]::ChildWindows($Handle)) {
+    foreach ($child in @($Handle) + [LarryPlayerSmokeWindow]::ChildWindows($Handle)) {
         $owner = [uint32]0
-        [ClearPlayerSmokeWindow]::GetWindowThreadProcessId($child, [ref] $owner) | Out-Null
+        [LarryPlayerSmokeWindow]::GetWindowThreadProcessId($child, [ref] $owner) | Out-Null
         [pscustomobject]@{
             WindowHandle = $child.ToInt64()
-            ParentHandle = [ClearPlayerSmokeWindow]::GetParent($child).ToInt64()
-            Id = [ClearPlayerSmokeWindow]::GetDlgCtrlID($child)
+            ParentHandle = [LarryPlayerSmokeWindow]::GetParent($child).ToInt64()
+            Id = [LarryPlayerSmokeWindow]::GetDlgCtrlID($child)
             ProcessId = $owner
-            ClassName = [ClearPlayerSmokeWindow]::WindowClass($child)
-            Enabled = [ClearPlayerSmokeWindow]::IsWindowEnabled($child)
-            Visible = [ClearPlayerSmokeWindow]::IsWindowVisible($child)
+            ClassName = [LarryPlayerSmokeWindow]::WindowClass($child)
+            Enabled = [LarryPlayerSmokeWindow]::IsWindowEnabled($child)
+            Visible = [LarryPlayerSmokeWindow]::IsWindowVisible($child)
         }
     }
 }
@@ -91,7 +91,7 @@ function Open-NativeMediaPicker {
     }
     $result.filePicker.dialogs.Add($record)
     Wait-For -Description 'the native file dialog foreground window' -Seconds 5 -Condition {
-        [ClearPlayerSmokeWindow]::GetForegroundWindow() -eq $handle
+        [LarryPlayerSmokeWindow]::GetForegroundWindow() -eq $handle
     }
     Save-WindowImage "$Name-open" -Handle $handle | Out-Null
     return [pscustomobject]@{ Handle = $handle; Fields = $fields; Record = $record }
@@ -99,10 +99,10 @@ function Open-NativeMediaPicker {
 
 function Click-NativePickerButton {
     param([object] $Picker, [object] $Button, [string] $Action)
-    if ([ClearPlayerSmokeWindow]::GetForegroundWindow() -ne $Picker.Handle) {
+    if ([LarryPlayerSmokeWindow]::GetForegroundWindow() -ne $Picker.Handle) {
         throw 'The native file dialog lost foreground before its button was clicked.'
     }
-    if (-not [ClearPlayerSmokeWindow]::PostMessage([IntPtr]$Button.WindowHandle, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)) {
+    if (-not [LarryPlayerSmokeWindow]::PostMessage([IntPtr]$Button.WindowHandle, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)) {
         throw "The native file dialog rejected $Action."
     }
     $result.nativeInput.Add([ordered]@{
@@ -114,7 +114,7 @@ function Click-NativePickerButton {
         utc = [DateTimeOffset]::UtcNow.ToString('o')
     })
     Wait-For -Description "the native file dialog closing after $Action" -Condition {
-        -not [ClearPlayerSmokeWindow]::IsWindow($Picker.Handle)
+        -not [LarryPlayerSmokeWindow]::IsWindow($Picker.Handle)
     }
 }
 
@@ -131,7 +131,7 @@ function Invoke-FilePickerJourney {
             $null -ne $button -and $button.Current.IsEnabled
         }
         $initialTitle = $window.Current.Name
-        if ($initialTitle -cne 'ClearPlayer') { throw "The app did not start empty: $initialTitle" }
+        if ($initialTitle -cne 'LarryPlayer') { throw "The app did not start empty: $initialTitle" }
         Save-WindowImage 'picker-empty-start' | Out-Null
         $cancelPicker = Open-NativeMediaPicker 'picker-cancel'
         Click-NativePickerButton $cancelPicker $cancelPicker.Fields.Cancel 'Cancel'
@@ -153,8 +153,8 @@ function Invoke-FilePickerJourney {
         $selection = Open-NativeMediaPicker 'picker-select'
         $selection.Record.requestedPath = $mediaPath
         $field = [IntPtr]$selection.Fields.Field.WindowHandle
-        [ClearPlayerSmokeWindow]::SetControlText($field, $mediaPath)
-        $selection.Record.selectedPath = [ClearPlayerSmokeWindow]::GetControlText($field)
+        [LarryPlayerSmokeWindow]::SetControlText($field, $mediaPath)
+        $selection.Record.selectedPath = [LarryPlayerSmokeWindow]::GetControlText($field)
         if ($selection.Record.selectedPath -cne $mediaPath) {
             throw 'The native filename field does not contain the requested spaces and Unicode path.'
         }
@@ -169,7 +169,7 @@ function Invoke-FilePickerJourney {
         Save-WindowImage 'picker-selected-path' -Handle $selection.Handle | Out-Null
         Click-NativePickerButton $selection $selection.Fields.Accept 'Open'
         Focus-Application
-        $expectedTitle = "$([IO.Path]::GetFileName($mediaPath)) - ClearPlayer"
+        $expectedTitle = "$([IO.Path]::GetFileName($mediaPath)) - LarryPlayer"
         Wait-For -Description 'the selected media title' -Condition { $window.Current.Name -ceq $expectedTitle }
         Set-TestPlaybackMuted
         Wait-PlaybackState -Action Pause -Name picker-playing

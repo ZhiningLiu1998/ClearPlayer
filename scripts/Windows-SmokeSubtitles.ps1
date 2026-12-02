@@ -3,8 +3,8 @@ function Capture-SubtitleFrame {
     $video = Find-VisibleAppControl 'VideoView'
     if ($null -eq $video) { throw 'The native video bounds are unavailable for subtitle capture.' }
     $videoBounds = $video.Current.BoundingRectangle
-    $windowBounds = [ClearPlayerSmokeWindow+Rect]::new()
-    if (-not [ClearPlayerSmokeWindow]::GetWindowRect($process.MainWindowHandle, [ref] $windowBounds)) {
+    $windowBounds = [LarryPlayerSmokeWindow+Rect]::new()
+    if (-not [LarryPlayerSmokeWindow]::GetWindowRect($process.MainWindowHandle, [ref] $windowBounds)) {
         throw 'The application bounds are unavailable for subtitle capture.'
     }
     $position = (Find-VisibleAppControl 'TimeText').Current.Name

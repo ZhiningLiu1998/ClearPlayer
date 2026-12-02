@@ -6,7 +6,7 @@ function Initialize-DesignDisplay {
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
-public static class ClearPlayerDesignDisplay
+public static class LarryPlayerDesignDisplay
 {
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     public struct Mode
@@ -56,13 +56,13 @@ public static class ClearPlayerDesignDisplay
     }
 }
 '@
-    $script:originalDesignDisplay = [ClearPlayerDesignDisplay]::Current()
+    $script:originalDesignDisplay = [LarryPlayerDesignDisplay]::Current()
     $result.designReview.display = [ordered]@{
         originalWidth = $originalDesignDisplay.Width
         originalHeight = $originalDesignDisplay.Height
         width = $originalDesignDisplay.Width
         height = $originalDesignDisplay.Height
-        dpi = [ClearPlayerDesignDisplay]::GetDpiForWindow($process.MainWindowHandle)
+        dpi = [LarryPlayerDesignDisplay]::GetDpiForWindow($process.MainWindowHandle)
         changed = $false
         restored = $false
     }
@@ -70,16 +70,16 @@ public static class ClearPlayerDesignDisplay
     if ($env:GITHUB_ACTIONS -ne 'true') {
         throw 'The design gallery needs a desktop of at least 1600 × 900; it only adjusts disposable GitHub runners automatically.'
     }
-    $modes = @([ClearPlayerDesignDisplay]::Available())
+    $modes = @([LarryPlayerDesignDisplay]::Available())
     $modes | Select-Object Width, Height, BitsPerPixel, Frequency |
         ConvertTo-Json | Set-Content "$EvidenceDirectory/design-display-modes.json"
     $candidate = $modes |
         Where-Object { $_.Width -ge 1600 -and $_.Height -ge 900 -and $_.BitsPerPixel -ge 32 } |
         Sort-Object { $_.Width * $_.Height } | Select-Object -First 1
     if ($null -eq $candidate) { throw 'The runner exposes no supported display mode large enough for the wide-window review.' }
-    $testResult = [ClearPlayerDesignDisplay]::Apply($candidate, 2)
+    $testResult = [LarryPlayerDesignDisplay]::Apply($candidate, 2)
     if ($testResult -ne 0) { throw "The display driver rejected the supported mode test: $testResult." }
-    $applyResult = [ClearPlayerDesignDisplay]::Apply($candidate, 0)
+    $applyResult = [LarryPlayerDesignDisplay]::Apply($candidate, 0)
     if ($applyResult -ne 0) { throw "The temporary display mode could not be applied: $applyResult." }
     $script:designDisplayChanged = $true
     $result.designReview.display.changed = $true
@@ -90,7 +90,7 @@ public static class ClearPlayerDesignDisplay
 
 function Restore-DesignDisplay {
     if (-not $script:designDisplayChanged) { return }
-    $restoreResult = [ClearPlayerDesignDisplay]::Apply($script:originalDesignDisplay, 0)
+    $restoreResult = [LarryPlayerDesignDisplay]::Apply($script:originalDesignDisplay, 0)
     $result.designReview.display.restoreResult = $restoreResult
     $result.designReview.display.restored = $restoreResult -eq 0
     if ($restoreResult -ne 0) { throw "Could not restore the runner's original display mode: $restoreResult." }
@@ -99,10 +99,10 @@ function Restore-DesignDisplay {
 
 function Set-DesignWindowSize {
     param([int] $Width, [int] $Height, [switch] $Minimum)
-    $outer = [ClearPlayerSmokeWindow+Rect]::new()
-    $client = [ClearPlayerSmokeWindow+Rect]::new()
-    if (-not [ClearPlayerSmokeWindow]::GetWindowRect($process.MainWindowHandle, [ref] $outer) -or
-        -not [ClearPlayerSmokeWindow]::GetClientRect($process.MainWindowHandle, [ref] $client)) {
+    $outer = [LarryPlayerSmokeWindow+Rect]::new()
+    $client = [LarryPlayerSmokeWindow+Rect]::new()
+    if (-not [LarryPlayerSmokeWindow]::GetWindowRect($process.MainWindowHandle, [ref] $outer) -or
+        -not [LarryPlayerSmokeWindow]::GetClientRect($process.MainWindowHandle, [ref] $client)) {
         throw 'Cannot measure the window before resizing it.'
     }
     $frameWidth = $outer.Right - $outer.Left - $client.Right
@@ -117,7 +117,7 @@ function Set-DesignWindowSize {
         $expectedWidth += [Math]::Max(0, $systemFrame.Right - $systemFrame.Left - $frameWidth)
         $expectedHeight += [Math]::Max(0, $systemFrame.Bottom - $systemFrame.Top - $frameHeight)
     }
-    if (-not [ClearPlayerSmokeWindow]::SetWindowPos(
+    if (-not [LarryPlayerSmokeWindow]::SetWindowPos(
         $process.MainWindowHandle, [IntPtr]::Zero, 24, 24,
         ($Width + $frameWidth), ($Height + $frameHeight), 0x0004)) {
         throw 'Cannot resize the application for design review.'
@@ -132,8 +132,8 @@ function Set-DesignWindowSize {
     }
     try {
         Wait-For -Description "a $expectedWidth by $expectedHeight client area (requested $Width by $Height)" -Condition {
-            $current = [ClearPlayerSmokeWindow+Rect]::new()
-            [ClearPlayerSmokeWindow]::GetClientRect($process.MainWindowHandle, [ref] $current) -and
+            $current = [LarryPlayerSmokeWindow+Rect]::new()
+            [LarryPlayerSmokeWindow]::GetClientRect($process.MainWindowHandle, [ref] $current) -and
                 $current.Right -eq $expectedWidth -and $current.Bottom -eq $expectedHeight
         }
         $sizeRecord.status = 'passed'
@@ -142,8 +142,8 @@ function Set-DesignWindowSize {
         $sizeRecord['error'] = $_.Exception.Message
         throw
     } finally {
-        $current = [ClearPlayerSmokeWindow+Rect]::new()
-        if ([ClearPlayerSmokeWindow]::GetClientRect($process.MainWindowHandle, [ref] $current)) {
+        $current = [LarryPlayerSmokeWindow+Rect]::new()
+        if ([LarryPlayerSmokeWindow]::GetClientRect($process.MainWindowHandle, [ref] $current)) {
             $sizeRecord['actualClient'] = @{ width = $current.Right; height = $current.Bottom }
         }
         if (-not (Get-Variable -Name designSizeRequests -Scope Script -ErrorAction SilentlyContinue)) {
@@ -162,14 +162,14 @@ function Save-DesignLayout {
         [ClearBackdropFixture]::PlaceBehind($process.MainWindowHandle)
         Start-Sleep -Milliseconds 100
     }
-    $rect = [ClearPlayerSmokeWindow+Rect]::new()
-    if (-not [ClearPlayerSmokeWindow]::GetWindowRect($process.MainWindowHandle, [ref] $rect)) {
+    $rect = [LarryPlayerSmokeWindow+Rect]::new()
+    if (-not [LarryPlayerSmokeWindow]::GetWindowRect($process.MainWindowHandle, [ref] $rect)) {
         throw 'Cannot measure the application window.'
     }
-    $client = [ClearPlayerSmokeWindow+Rect]::new()
-    $clientOrigin = [ClearPlayerSmokeWindow+Point]::new()
-    if (-not [ClearPlayerSmokeWindow]::GetClientRect($process.MainWindowHandle, [ref] $client) -or
-        -not [ClearPlayerSmokeWindow]::ClientToScreen($process.MainWindowHandle, [ref] $clientOrigin)) {
+    $client = [LarryPlayerSmokeWindow+Rect]::new()
+    $clientOrigin = [LarryPlayerSmokeWindow+Point]::new()
+    if (-not [LarryPlayerSmokeWindow]::GetClientRect($process.MainWindowHandle, [ref] $client) -or
+        -not [LarryPlayerSmokeWindow]::ClientToScreen($process.MainWindowHandle, [ref] $clientOrigin)) {
         throw 'Cannot measure the application client area.'
     }
     $controls = @(
@@ -209,7 +209,7 @@ function Save-DesignLayout {
         title = $window.Current.Name
         window = @{ left = $rect.Left; top = $rect.Top; right = $rect.Right; bottom = $rect.Bottom }
         client = @{ x = $clientOrigin.X; y = $clientOrigin.Y; width = $client.Right; height = $client.Bottom }
-        dpi = [ClearPlayerDesignDisplay]::GetDpiForWindow($process.MainWindowHandle)
+        dpi = [LarryPlayerDesignDisplay]::GetDpiForWindow($process.MainWindowHandle)
         playbackCenterOffsetPixels = $offset
         utilityGapPixels = $utilityGap
         controls = $controls
@@ -275,15 +275,15 @@ function Save-DesignPlaylistScrollbars {
     $quotedPaths = ($paths | ForEach-Object { '"' + $_ + '"' }) -join ' '
     $selection.Record.requestedPath = $quotedPaths
     $field = [IntPtr]$selection.Fields.Field.WindowHandle
-    [ClearPlayerSmokeWindow]::SetControlText($field, $quotedPaths)
-    $selection.Record.selectedPath = [ClearPlayerSmokeWindow]::GetControlText($field)
+    [LarryPlayerSmokeWindow]::SetControlText($field, $quotedPaths)
+    $selection.Record.selectedPath = [LarryPlayerSmokeWindow]::GetControlText($field)
     if ($selection.Record.selectedPath -cne $quotedPaths) {
         throw 'The native picker did not retain the complete multi-file selection.'
     }
     Click-NativePickerButton $selection $selection.Fields.Accept 'Open'
     Focus-Application
     Wait-For -Description 'the first item in the long playlist' -Condition {
-        $window.Current.Name -ceq 'Sintel scene 01.mp4 - ClearPlayer'
+        $window.Current.Name -ceq 'Sintel scene 01.mp4 - LarryPlayer'
     }
     Wait-PlaybackState -Action Pause -Name design-long-playlist-playing
     Click-AppControl 'PlayPauseButton'
@@ -310,7 +310,7 @@ function Save-DesignPlaylistScrollbars {
     Start-Sleep -Milliseconds 700
     Save-DesignLayout 'design-09b-playlist-scrollbar-collapsed'
     $bar = $designScrollbar.Current.BoundingRectangle
-    [ClearPlayerSmokeWindow]::SetCursorPos(
+    [LarryPlayerSmokeWindow]::SetCursorPos(
         [int]($bar.X + $bar.Width / 2), [int]($bar.Y + $bar.Height / 2)) | Out-Null
     Start-Sleep -Milliseconds 700
     Save-WindowImage 'design-09c-playlist-scrollbar-expanded' | Out-Null
@@ -385,7 +385,7 @@ function Invoke-DesignReviewJourney {
     Save-DesignLayout 'design-02a-playing'
     $seek = Find-VisibleAppControl 'SeekSlider'
     $bounds = $seek.Current.BoundingRectangle
-    [ClearPlayerSmokeWindow]::ClickAt(
+    [LarryPlayerSmokeWindow]::ClickAt(
         [int]($bounds.X + $bounds.Width * 0.70), [int]($bounds.Y + $bounds.Height / 2))
     Start-Sleep -Milliseconds 750
     Click-AppControl 'PlayPauseButton'
@@ -399,14 +399,14 @@ function Invoke-DesignReviewJourney {
                 -CaptureWindow { param($name) Save-DesignLayout $name }
         }
     $playBounds = (Find-VisibleAppControl 'PlayPauseButton').Current.BoundingRectangle
-    if (-not [ClearPlayerSmokeWindow]::SetCursorPos(
+    if (-not [LarryPlayerSmokeWindow]::SetCursorPos(
         [int]($playBounds.X + $playBounds.Width / 2), [int]($playBounds.Y + $playBounds.Height / 2))) {
         throw 'Cannot place the pointer on the playback control.'
     }
     Start-Sleep -Milliseconds 150
     Save-WindowImage 'design-02b-play-hover' | Out-Null
     $seekBounds = (Find-VisibleAppControl 'SeekSlider').Current.BoundingRectangle
-    [ClearPlayerSmokeWindow]::SetCursorPos(
+    [LarryPlayerSmokeWindow]::SetCursorPos(
         [int]($seekBounds.X + $seekBounds.Width * 0.70), [int]($seekBounds.Y + $seekBounds.Height / 2)) | Out-Null
     Start-Sleep -Milliseconds 150
     Save-WindowImage 'design-02c-seek-hover' | Out-Null
@@ -428,14 +428,14 @@ function Invoke-DesignReviewJourney {
     Wait-For -Description 'three playlist items' -Condition { @(Get-DesignPlaylistItems).Count -eq 3 }
     $items = @(Get-DesignPlaylistItems)
     $selectedPoint = $items[1].GetClickablePoint()
-    [ClearPlayerSmokeWindow]::ClickAt([int]$selectedPoint.X, [int]$selectedPoint.Y)
+    [LarryPlayerSmokeWindow]::ClickAt([int]$selectedPoint.X, [int]$selectedPoint.Y)
     Send-ApplicationKey -VirtualKey 0x28 -Name Down
     Send-ApplicationKey -VirtualKey 0x26 -Name Up
     $hoverPoint = $items[2].GetClickablePoint()
-    [ClearPlayerSmokeWindow]::SetCursorPos([int]$hoverPoint.X, [int]$hoverPoint.Y) | Out-Null
+    [LarryPlayerSmokeWindow]::SetCursorPos([int]$hoverPoint.X, [int]$hoverPoint.Y) | Out-Null
     Start-Sleep -Milliseconds 200
     Save-DesignLayout 'design-03-playlist'
-    [ClearPlayerSmokeWindow]::RightClickAt([int]$selectedPoint.X, [int]$selectedPoint.Y)
+    [LarryPlayerSmokeWindow]::RightClickAt([int]$selectedPoint.X, [int]$selectedPoint.Y)
     Start-Sleep -Milliseconds 250
     Save-WindowImage 'design-03a-playlist-menu' | Out-Null
     Send-ApplicationKey -VirtualKey 0x1B -Name Escape
@@ -469,9 +469,9 @@ function Invoke-DesignReviewJourney {
     Send-ApplicationKey -VirtualKey 0x70 -Name F1
     Wait-For -Description 'the keyboard shortcuts window' -Condition {
         # Find the owned modal by its foreground HWND without depending on its UIA tree placement.
-        $foreground = [ClearPlayerSmokeWindow]::GetForegroundWindow()
+        $foreground = [LarryPlayerSmokeWindow]::GetForegroundWindow()
         $dialogOwner = [uint32]0
-        [ClearPlayerSmokeWindow]::GetWindowThreadProcessId($foreground, [ref]$dialogOwner) | Out-Null
+        [LarryPlayerSmokeWindow]::GetWindowThreadProcessId($foreground, [ref]$dialogOwner) | Out-Null
         if ($dialogOwner -ne $process.Id -or $foreground -eq $process.MainWindowHandle) { return $false }
         $candidate = [Windows.Automation.AutomationElement]::FromHandle($foreground)
         if ($candidate.Current.Name -notmatch 'shortcuts') { return $false }
@@ -494,12 +494,12 @@ function Invoke-DesignReviewJourney {
         }
         $result.checks.Add('F1 omits the unavailable frosted-glass shortcut.')
     }
-    if ([ClearPlayerSmokeWindow]::GetForegroundWindow() -ne $handle) {
+    if ([LarryPlayerSmokeWindow]::GetForegroundWindow() -ne $handle) {
         throw 'The shortcuts window lost foreground before the Escape check.'
     }
-    [ClearPlayerSmokeWindow]::PressKey(0x1B)
+    [LarryPlayerSmokeWindow]::PressKey(0x1B)
     Wait-For -Description 'the shortcuts window closing' -Condition {
-        -not [ClearPlayerSmokeWindow]::IsWindow($handle)
+        -not [LarryPlayerSmokeWindow]::IsWindow($handle)
     }
     $result.checks.Add('F1 opens the shortcuts window and Escape closes it.')
     Focus-Application
@@ -520,14 +520,14 @@ function Invoke-DesignReviewJourney {
     Click-AppControl 'PlaylistButton'
     Save-DesignLayout 'design-08b-small-playlist'
     Click-AppControl 'PlaylistButton'
-    $beforeMini = [ClearPlayerSmokeWindow+Rect]::new()
-    if (-not [ClearPlayerSmokeWindow]::GetClientRect($process.MainWindowHandle, [ref] $beforeMini)) {
+    $beforeMini = [LarryPlayerSmokeWindow+Rect]::new()
+    if (-not [LarryPlayerSmokeWindow]::GetClientRect($process.MainWindowHandle, [ref] $beforeMini)) {
         throw 'Cannot measure the client area before entering mini mode.'
     }
     Click-AppControl 'CompactButton'
     Wait-For -Description 'the default mini player client size' -Condition {
-        $current = [ClearPlayerSmokeWindow+Rect]::new()
-        [ClearPlayerSmokeWindow]::GetClientRect($process.MainWindowHandle, [ref] $current) -and
+        $current = [LarryPlayerSmokeWindow+Rect]::new()
+        [LarryPlayerSmokeWindow]::GetClientRect($process.MainWindowHandle, [ref] $current) -and
             $current.Right -eq 480 -and $current.Bottom -eq 340
     }
     Start-Sleep -Milliseconds 250
@@ -536,8 +536,8 @@ function Invoke-DesignReviewJourney {
     Save-DesignLayout 'design-09-mini' -Simplified
     Send-ApplicationKey -VirtualKey 0x54 -Name T
     Wait-For -Description 'the normal client size after leaving mini mode' -Condition {
-        $current = [ClearPlayerSmokeWindow+Rect]::new()
-        [ClearPlayerSmokeWindow]::GetClientRect($process.MainWindowHandle, [ref] $current) -and
+        $current = [LarryPlayerSmokeWindow+Rect]::new()
+        [LarryPlayerSmokeWindow]::GetClientRect($process.MainWindowHandle, [ref] $current) -and
             $current.Right -eq $beforeMini.Right -and $current.Bottom -eq $beforeMini.Bottom
     }
     Set-DesignWindowSize 1040 640
@@ -546,10 +546,10 @@ function Invoke-DesignReviewJourney {
     Send-ApplicationKey -VirtualKey 0x46 -Name F
     Wait-For -Description 'full-screen mode for design review' -Condition {
         $control = Find-VisibleAppControl 'FullscreenButton'
-        $current = [ClearPlayerSmokeWindow+Rect]::new()
+        $current = [LarryPlayerSmokeWindow+Rect]::new()
         $null -ne $control -and ([Windows.Automation.TogglePattern]$control.GetCurrentPattern(
             [Windows.Automation.TogglePattern]::Pattern)).Current.ToggleState -eq [Windows.Automation.ToggleState]::On -and
-            [ClearPlayerSmokeWindow]::GetClientRect($process.MainWindowHandle, [ref] $current) -and
+            [LarryPlayerSmokeWindow]::GetClientRect($process.MainWindowHandle, [ref] $current) -and
             $current.Right -eq $result.designReview.display.width -and
             $current.Bottom -eq $result.designReview.display.height
     }
@@ -571,8 +571,8 @@ function Invoke-DesignReviewJourney {
     }
     $brokenMedia = Join-Path $temporary 'Broken video.mp4'
     [IO.File]::WriteAllText($brokenMedia, 'This file deliberately contains no playable media.')
-    $rect = [ClearPlayerSmokeWindow+Rect]::new()
-    if (-not [ClearPlayerSmokeWindow]::GetWindowRect($process.MainWindowHandle, [ref] $rect)) {
+    $rect = [LarryPlayerSmokeWindow+Rect]::new()
+    if (-not [LarryPlayerSmokeWindow]::GetWindowRect($process.MainWindowHandle, [ref] $rect)) {
         throw 'Cannot locate the application before checking the error state.'
     }
     $drop = Invoke-NativeFileDrop -Name design-invalid-media -MediaPath $brokenMedia `
@@ -613,7 +613,7 @@ function Test-StartupErrorWindow {
     }
     Move-Item -LiteralPath $nativeDirectory -Destination $heldDirectory
     try {
-        $startupInfo = [Diagnostics.ProcessStartInfo]::new((Join-Path $ApplicationDirectory 'ClearPlayer.exe'))
+        $startupInfo = [Diagnostics.ProcessStartInfo]::new((Join-Path $ApplicationDirectory 'LarryPlayer.exe'))
         $startupInfo.WorkingDirectory = $ApplicationDirectory
         $startupInfo.UseShellExecute = $false
         $startupInfo.RedirectStandardOutput = $true
@@ -631,7 +631,7 @@ function Test-StartupErrorWindow {
         } while ($startupTimer.Elapsed.TotalSeconds -lt 15)
         if ($startupProcess.MainWindowHandle -eq [IntPtr]::Zero) { throw 'The missing-engine error window did not open.' }
         $startupHandle = $startupProcess.MainWindowHandle
-        [ClearPlayerSmokeWindow]::SetForegroundWindow($startupHandle) | Out-Null
+        [LarryPlayerSmokeWindow]::SetForegroundWindow($startupHandle) | Out-Null
         if ('ClearBackdropFixture' -as [type]) { [ClearBackdropFixture]::StartBehind($startupHandle) }
         Start-Sleep -Milliseconds 400
         $startupRoot = [Windows.Automation.AutomationElement]::FromHandle($startupHandle)
@@ -650,7 +650,7 @@ function Test-StartupErrorWindow {
         }
         Save-WindowImage 'design-12-startup-error' -Handle $startupHandle | Out-Null
         $copyPoint = $startupControls.CopyDetailsButton.GetClickablePoint()
-        [ClearPlayerSmokeWindow]::ClickAt([int]$copyPoint.X, [int]$copyPoint.Y)
+        [LarryPlayerSmokeWindow]::ClickAt([int]$copyPoint.X, [int]$copyPoint.Y)
         $copyTimer = [Diagnostics.Stopwatch]::StartNew()
         while ($startupControls.CopyDetailsButton.Current.Name -ne 'Copied') {
             if ($copyTimer.Elapsed.TotalSeconds -gt 5) { throw 'Copy details did not confirm clipboard success.' }
@@ -658,7 +658,7 @@ function Test-StartupErrorWindow {
         }
         $startupReport.copiedTechnicalDetails = $true
         $closePoint = $startupControls.StartupCloseButton.GetClickablePoint()
-        [ClearPlayerSmokeWindow]::ClickAt([int]$closePoint.X, [int]$closePoint.Y)
+        [LarryPlayerSmokeWindow]::ClickAt([int]$closePoint.X, [int]$closePoint.Y)
         $startupReport.closeInput = 'Visible Close button clicked with native input'
         if (-not $startupProcess.WaitForExit(10000)) {
             throw 'The startup error window did not close normally.'

@@ -1,7 +1,7 @@
-# Clear design standard
+# Larry design standard
 
-ClearPlayer and ClearArchive share one visual standard. Its values live in
-`src/<App>.App/Styles/ClearFoundation.axaml`, which is identical in both repositories; this file
+LarryPlayer and LarryZip share one visual standard. Its values live in
+`src/<App>.App/Styles/LarryFoundation.axaml`, which is identical in both repositories; this file
 explains them. Each app keeps its own layout and the components only it has.
 
 The standard uses the Larry design language (LarryTools `design/apple/spec.md`, Windows values): one
@@ -11,25 +11,25 @@ nothing outside their own package.
 
 ## Using it
 
-- Add `<StyleInclude Source="/Styles/ClearFoundation.axaml" />` as the first entry of
-  `Application.Styles`. It loads `FluentTheme` with the Clear palette, so the app does not load
+- Add `<StyleInclude Source="/Styles/LarryFoundation.axaml" />` as the first entry of
+  `Application.Styles`. It loads `FluentTheme` with the Larry palette, so the app does not load
   Fluent itself.
 - Read theme brushes (the Light and Dark keys below) with `DynamicResource`, so they follow the
   theme and live changes. A `StaticResource` to one of them from window or control markup does not
   resolve at load; inside a `Light` or `Dark` dictionary, a `StaticResource` alias to a theme key
-  resolves for that theme, as the shared menu aliases and ClearPlayer's slider aliases do. Sizes,
+  resolves for that theme, as the shared menu aliases and LarryPlayer's slider aliases do. Sizes,
   radii, geometry, the fixed accent brushes, `FocusRing` and app-only fixed brushes can use
   `StaticResource`.
-- Values only one app needs stay in that app, named for their role (for example ClearPlayer's
-  `SurfaceContentBrush`, ClearArchive's `FieldBrush`, `DropZoneBrush`, `ScrimBrush`).
+- Values only one app needs stay in that app, named for their role (for example LarryPlayer's
+  `SurfaceContentBrush`, LarryZip's `FieldBrush`, `DropZoneBrush`, `ScrimBrush`).
 - The frosted window backdrop is `src/<App>.App/Appearance/WindowBackdrop.cs` (namespace
-  `Clear.Appearance`), also identical in both repositories; see "Window backdrop".
+  `Larry.Appearance`), also identical in both repositories; see "Window backdrop".
 - To change the standard, edit both copies of the shared files and this document the same way, then
   render both apps.
 
 ## Roles
 
-| | ClearPlayer | ClearArchive |
+| | LarryPlayer | LarryZip |
 | --- | --- | --- |
 | Theme | Dark only, around a black video canvas | Follows the Windows light or dark setting, including live changes; the title bar follows |
 | Layout | Video above a control bar that never covers it; play is centered on the window | Toolbar, file list, status banner, extraction footer |
@@ -74,7 +74,7 @@ on content 4.67 and 6.48. The primary button is 88 % opaque under the pointer.
   `BodyFontSize` 14 for text, controls, menus and titles. Titles are SemiBold at the body size; the
   size and position carry the hierarchy, not extra weight.
 - Weights: Regular and SemiBold only. Sentence case; an ellipsis marks a command that asks for more
-  input. Metadata stands in columns (ClearArchive's footer parts are an em space apart), never joined
+  input. Metadata stands in columns (LarryZip's footer parts are an em space apart), never joined
   by `·` or `•`.
 
 ## Spacing, shape and size
@@ -86,10 +86,10 @@ on content 4.67 and 6.48. The primary button is 88 % opaque under the pointer.
   flyouts, dialogs, cards and drop zones, with a 4 px inset and `ItemCornerRadius` 6 for the items
   inside, so the corners stay concentric; `CompactCornerRadius` 5 for the small buttons inside fields;
   4 for keycaps and check boxes; half the thickness (a pill) for switch, slider and progress tracks and
-  scroll bar thumbs and tracks; 8 for the window outline on Windows. ClearPlayer's play, previous and
+  scroll bar thumbs and tracks; 8 for the window outline on Windows. LarryPlayer's play, previous and
   next buttons are round.
 - No lines between areas: chrome, content and banners meet flush and are told apart by their fill.
-  Hairlines stay inside an area, such as under ClearArchive's column header and between menu groups.
+  Hairlines stay inside an area, such as under LarryZip's column header and between menu groups.
 - Straight on purpose: seams between flush full-width or full-height bands (title bar, toolbar,
   control bar, banners, list area, playlist) and their T-junctions; the media picture, which is never
   cropped; rows cut by a scroll edge; system-owned UI such as file pickers and native caption
@@ -137,7 +137,7 @@ already has a glyph reuses it.
 | Primary button | `AccentBrush` with `OnAccentBrush` text |
 
 Shared classes: `Button.icon` and `ToggleButton.icon` (with `Button.icon.small`), `Button.push`,
-`Button.primary`, `Button.link`, the `ClearSwitchRow` theme with the `row` class, and the `settings`
+`Button.primary`, `Button.link`, the `LarrySwitchRow` theme with the `row` class, and the `settings`
 flyout presenter class.
 
 ## Keyboard focus
@@ -146,7 +146,7 @@ flyout presenter class.
 7 px controls; `ItemFocusRing`, 9, for the rows of a flyout, which carry the `row` class), not
 clipped by the parent. It is set for `Button`, `ToggleButton`, `ListBoxItem`, `CheckBox`, `TextBox`
 and `Slider`, and Avalonia shows it only after keyboard navigation, never after a click. A row whose
-highlight is inset makes the highlight its own bounds, so the ring follows it. ClearPlayer's round
+highlight is inset makes the highlight its own bounds, so the ring follows it. LarryPlayer's round
 transport buttons use the same ring with radius 21 and 25. A focused field shows its accent outline
 however it was focused, since that is where typing goes.
 
@@ -159,13 +159,13 @@ message (14 px, wraps), an optional text action (`Button.link`) and a dismiss bu
 | Kind | Glyph | Used for |
 | --- | --- | --- |
 | Info | `IconInfo`, `TextSecondaryBrush` | Confirmations and outcomes that are neither success nor failure, such as an extraction that wrote no files |
-| Success | ClearArchive's check in a circle, `SuccessBrush` | Work that completed and wrote files |
+| Success | LarryZip's check in a circle, `SuccessBrush` | Work that completed and wrote files |
 | Error | `IconError`, `DangerBrush` | Failures; the banner stays until it is dismissed or replaced |
 
 An empty view says so in one line of `TextSecondaryBrush` text, without a large glyph or a second
-line: ClearArchive shows “Drop an archive to open it”, “No results” or “This folder is empty”.
+line: LarryZip shows “Drop an archive to open it”, “No results” or “This folder is empty”.
 
-ClearPlayer shows banners above the video and closes info banners after a few seconds; ClearArchive
+LarryPlayer shows banners above the video and closes info banners after a few seconds; LarryZip
 shows them below the list. A one-click destructive action offers Undo in its banner.
 
 ## Menus and tooltips
@@ -174,7 +174,7 @@ Opaque `SurfaceElevatedBrush` with a `SeparatorBrush` outline, never glass: menu
 radius 10 and a 4 px inset, 28 px items with radius 6 and hairline separators; tooltips have radius 7.
 Avalonia draws a pop-up in a window of its own that ends at the menu's edge, so pop-ups carry no
 shadow (Larry's WPF menus have a light one); the in-window password card has Larry's shadow. Disabled
-menu items are shown at 40 %. ClearPlayer marks the current choice with an `AccentBrush` checkmark and
+menu items are shown at 40 %. LarryPlayer marks the current choice with an `AccentBrush` checkmark and
 shows dimmed section titles.
 
 ## Settings
@@ -185,7 +185,7 @@ Every general preference sits in one Settings flyout behind `Button.icon` `Setti
 outside or the button again closes it. A row that a system setting disables keeps its place at 40 %,
 and one line of `CaptionFontSize` `TextSecondaryBrush` text under it says why.
 
-| | ClearPlayer | ClearArchive |
+| | LarryPlayer | LarryZip |
 | --- | --- | --- |
 | Place | Start of the control row, so it fits every window width; the flyout opens upward | End of the toolbar; the flyout opens downward |
 | Rows | Frosted glass; Keyboard shortcuts (F1) | Frosted glass |
@@ -198,7 +198,7 @@ system compositor through Avalonia's window transparency: acrylic on Windows 11 
 later) and the behind-window effect view on macOS. There is no blur inside the app, no screen
 capture and no animation; dialogs stay opaque.
 
-- Chrome takes the frost, content does not: ClearPlayer's control bar and playlist and ClearArchive's
+- Chrome takes the frost, content does not: LarryPlayer's control bar and playlist and LarryZip's
   toolbar and footer take `GlassBaseBrush`, the chrome colour at 82 % as in Larry. The video canvas,
   the file list, banners, cards, fields, menus, flyouts and tooltips keep their opaque surfaces, and
   every state keeps its usual token on top of the tint. Text on chrome is `TextPrimaryBrush` or
@@ -221,17 +221,19 @@ capture and no animation; dialogs stay opaque.
   much it costs. Turning it off
   removes the native effect (`Transparent` on Windows, `None` on macOS), and the fallback background
   is the theme surface, never white.
-- The switch is the `ClearSwitchRow` `FrostedGlassButton` in Settings, with the `FrostedGlassReason`
+- The switch is the `LarrySwitchRow` `FrostedGlassButton` in Settings, with the `FrostedGlassReason`
   line under it; `BindSwitch(button, reason)` gives them their name, state and text. Both are hidden
   where the frost can never work (Windows 10, a platform without blur). While a system setting turns
   it off, the switch is disabled and the line, and the switch's help text for assistive technology,
-  say why. Unlike Larry, which follows the system setting only, Clear keeps this switch so a saved
-  choice is never lost. The choice is on by default and saved per app in `%LOCALAPPDATA%\<App>\settings.json`
-  only when it changes. System settings are read at start, on activation, on theme or contrast
-  changes and, on Windows, on settings, power-saving and session messages; macOS picks up changes at
-  the next activation. The native effect is requested only while the window is shown and not full
-  screen; showing it again requests the effect with the saved choice, a minimized window keeps its
-  request, and a closed window reads no more settings. The switch updates only when its state changes.
+  say why. Unlike the Larry spec, which follows the system setting only, the apps keep this switch
+  so a saved choice is never lost. The choice is on by default and saved per app in
+  `%LOCALAPPDATA%\<App>\settings.json` only when it changes. While that file does not exist, the app
+  reads the file of its earlier name (`ClearPlayer` or `ClearArchive`), which it never changes.
+  System settings are read at start, on activation, on theme or contrast changes and, on Windows, on
+  settings, power-saving and session messages; macOS picks up changes at the next activation. The
+  native effect is requested only while the window is shown and not full screen; showing it again
+  requests the effect with the saved choice, a minimized window keeps its request, and a closed
+  window reads no more settings. The switch updates only when its state changes.
 
 | Key | Light | Dark |
 | --- | --- | --- |
@@ -248,6 +250,6 @@ as glyphs.
 
 Small windows reduce spacing and hide secondary controls before anything else; every function stays
 reachable through a visible control or a shortcut, and Settings stays visible at every normal window
-size. ClearPlayer below 600 px uses 12 px edges and 28 px option buttons and hides the volume slider;
-the mini player hides Settings, speed, audio and subtitles, and playlist (their keys still work). ClearArchive below 640 px hides the packed and
+size. LarryPlayer below 600 px uses 12 px edges and 28 px option buttons and hides the volume slider;
+the mini player hides Settings, speed, audio and subtitles, and playlist (their keys still work). LarryZip below 640 px hides the packed and
 modified columns, shortens the path and gives the overwrite option and the actions their own row.

@@ -1,6 +1,6 @@
 # Third-party notices
 
-ClearPlayer is licensed under GPL-3.0-or-later. The Windows package includes the components below,
+LarryPlayer is licensed under GPL-3.0-or-later. The Windows package includes the components below,
 unmodified, as published on NuGet. Full license texts are in the [`licenses`](licenses) folder of this
 repository and of the Windows package.
 
@@ -16,11 +16,11 @@ repository and of the Windows package.
 | Tmds.DBus.Protocol | 0.21.3 | MIT | [Tmds.DBus](https://github.com/tmds/Tmds.DBus) | `licenses/Tmds.DBus.txt` |
 | .NET runtime, included by the self-contained build | 10.0 | MIT; bundled components under the notices listed in the third-party file | [dotnet/runtime](https://github.com/dotnet/runtime) | `licenses/dotnet-runtime/LICENSE.TXT`, `licenses/dotnet-runtime/THIRD-PARTY-NOTICES.TXT` (copied into the Windows package from the .NET runtime pack) |
 
-The ClearPlayer icon and interface artwork are original to this project and covered by its license.
+The LarryPlayer icon and interface artwork are original to this project and covered by its license.
 
 ## LibVLC and LibVLCSharp
 
-ClearPlayer uses LibVLC and LibVLCSharp without changes.
+LarryPlayer uses LibVLC and LibVLCSharp without changes.
 
 - **LibVLC source.** The bundled `libvlccore.dll` reports VLC 3.0.24, built from VLC Git revision
   `6de05adcba`. The matching source is the [VLC 3.0.24 release](https://download.videolan.org/pub/videolan/vlc/3.0.24/)
@@ -30,12 +30,12 @@ ClearPlayer uses LibVLC and LibVLCSharp without changes.
   [videolan/libvlc-nuget](https://code.videolan.org/videolan/libvlc-nuget).
 - **LibVLCSharp source.** [LibVLCSharp 3.10.2](https://code.videolan.org/videolan/LibVLCSharp/-/tree/3.10.2),
   commit `3082c09ca955131c705fc4767fde03e9c4a14999`.
-- **Replacing the libraries.** ClearPlayer loads LibVLC at run time from `libvlc\win-x64\` next to
-  `ClearPlayer.exe`. You can replace `libvlc.dll`, `libvlccore.dll` and the `plugins` folder with another
+- **Replacing the libraries.** LarryPlayer loads LibVLC at run time from `libvlc\win-x64\` next to
+  `LarryPlayer.exe`. You can replace `libvlc.dll`, `libvlccore.dll` and the `plugins` folder with another
   compatible VLC 3.0 build, and `LibVLCSharp.dll` or `LibVLCSharp.Avalonia.dll` with compatible
-  LibVLCSharp 3.x builds, without rebuilding ClearPlayer.
+  LibVLCSharp 3.x builds, without rebuilding LarryPlayer.
 
-## ClearPlayer source
+## LarryPlayer source
 
-The source for a ClearPlayer package is this repository at the commit the package was built from,
-available at [github.com/ZhiningLiu1998/ClearPlayer](https://github.com/ZhiningLiu1998/ClearPlayer).
+The source for a LarryPlayer package is this repository at the commit the package was built from,
+available at [github.com/ZhiningLiu1998/LarryPlayer](https://github.com/ZhiningLiu1998/LarryPlayer).

@@ -350,7 +350,7 @@ public static class ClearWindowGeometryProbe
         if (target == IntPtr.Zero || GetWindow(target, 4) != window) return IntPtr.Zero;
         var name = new System.Text.StringBuilder(128);
         GetClassName(target, name, name.Capacity);
-        return name.ToString() == "Clear.ResizeEdge" ? target : IntPtr.Zero;
+        return name.ToString() == "Larry.ResizeEdge" ? target : IntPtr.Zero;
     }
 
     public static int HitTest(IntPtr window, Point point)
@@ -475,7 +475,7 @@ public static class ClearWindowGeometryProbe
             if (GetWindow(candidate, 4) != window) return true;
             var name = new System.Text.StringBuilder(128);
             GetClassName(candidate, name, name.Capacity);
-            if (name.ToString() != "Clear.ResizeEdge") return true;
+            if (name.ToString() != "Larry.ResizeEdge") return true;
             var edge = new ResizeEdgeObservation
             {
                 Handle = candidate.ToInt64(),
