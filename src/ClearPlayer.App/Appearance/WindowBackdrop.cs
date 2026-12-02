@@ -487,29 +487,31 @@ public sealed class WindowBackdrop
     }
 
     /// <summary>
-    /// Makes <paramref name="button"/> the frosted-glass switch: name, state, clicks, and the reason when a
-    /// system setting turns the frost off. Where it can never work (<see cref="BackdropAvailability.Unsupported"/>)
-    /// the switch is hidden; otherwise IsVisible is left to the app's styles.
+    /// Makes <paramref name="button"/> the frosted-glass switch: name, state and clicks. While a system setting
+    /// turns the frost off, the switch is disabled and <paramref name="reason"/> shows why, in place. Where it can
+    /// never work (<see cref="BackdropAvailability.Unsupported"/>) both are hidden; otherwise IsVisible is left
+    /// to the app's styles.
     /// </summary>
-    public void BindSwitch(ToggleButton button)
+    public void BindSwitch(ToggleButton button, TextBlock reason)
     {
         ArgumentNullException.ThrowIfNull(button);
+        ArgumentNullException.ThrowIfNull(reason);
         AutomationProperties.SetName(button, "Frosted glass");
-        ToolTip.SetShowOnDisabled(button, true);
         button.Click += (_, _) => Preferred = button.IsChecked == true;
 
         void Sync()
         {
             var available = Availability == BackdropAvailability.Available;
-            var reason = Describe();
+            var text = Describe();
             if (Availability == BackdropAvailability.Unsupported)
                 button.IsVisible = false;
             else
                 button.ClearValue(Visual.IsVisibleProperty);
             button.IsEnabled = available;
             button.IsChecked = available && _preferred;
-            ToolTip.SetTip(button, reason);
-            AutomationProperties.SetHelpText(button, available ? null : reason);
+            AutomationProperties.SetHelpText(button, available ? null : text);
+            reason.Text = available ? "" : text;
+            reason.IsVisible = !available && Availability != BackdropAvailability.Unsupported;
         }
 
         Changed += (_, _) => Sync();

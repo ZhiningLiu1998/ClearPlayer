@@ -63,7 +63,7 @@ function Invoke-BackdropPlayerJourney {
     $result.frostedGlass.status = $observed.status
     $result.frostedGlass.nativeBackdropObserved = $observed.nativeBackdropObserved
     $result.frostedGlass.fallbackVerified = $observed.fallbackVerified
-    $result.frostedGlass.switchVisible = $null -ne (Find-VisibleAppControl 'FrostedGlassButton')
+    $result.frostedGlass.switchVisible = Test-BackdropSwitchPresent $window
     if ($available) {
         $result.frostedGlass.systemPolicy = Test-BackdropTransparencyPreference -ApplicationProcess $process `
             -AutomationRoot $window -CaptureWindow { param($name) Save-WindowImage $name | Out-Null }
@@ -76,7 +76,7 @@ function Invoke-BackdropPlayerJourney {
     } else {
         Assert-BackdropSwitchAbsent $window
         $result.frostedGlass.opaqueSurface = Assert-BackdropOpaqueSurface `
-            -EvidenceDirectory "$EvidenceDirectory/backdrop" -ExpectedColor '#141416' -Edge bottom -Dpi $observed.dpi
+            -EvidenceDirectory "$EvidenceDirectory/backdrop" -ExpectedColor '#171717' -Edge bottom -Dpi $observed.dpi
         $result.frostedGlass.limitation = 'Native blur and its on/off performance remain unverified on this desktop.'
         foreach ($preferred in @($false, $true)) {
             $closeGesture = if ($preferred) { 'CenterToEdge' } else { 'EdgeToCenter' }

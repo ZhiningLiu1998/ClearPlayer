@@ -10,7 +10,7 @@
   <Window.Styles>
     <Style Selector="Border.key">
       <Setter Property="Background" Value="{DynamicResource FillSelectedBrush}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource ElevatedBorderBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SeparatorBrush}" />
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="CornerRadius" Value="4" />
       <Setter Property="MinWidth" Value="24" />

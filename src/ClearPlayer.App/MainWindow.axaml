@@ -10,7 +10,7 @@
         WindowStartupLocation="CenterScreen"
         DragDrop.AllowDrop="True">
   <Window.Resources>
-    <!-- Media sliders: 4 px track, white value, thumb only while hovered, focused or dragged.
+    <!-- Media sliders: 4 px track, accent value, thumb only while hovered, focused or dragged.
          ClearPlayer is dark only; the aliases sit in the Dark dictionary so they resolve to the
          shared dark tokens. -->
     <ResourceDictionary>
@@ -19,9 +19,14 @@
           <StaticResource x:Key="SliderTrackFill" ResourceKey="TrackBrush" />
           <StaticResource x:Key="SliderTrackFillPointerOver" ResourceKey="TrackBrush" />
           <StaticResource x:Key="SliderTrackFillPressed" ResourceKey="TrackBrush" />
-          <StaticResource x:Key="SliderTrackValueFill" ResourceKey="TrackFillBrush" />
-          <StaticResource x:Key="SliderTrackValueFillPointerOver" ResourceKey="TrackFillBrush" />
-          <StaticResource x:Key="SliderTrackValueFillPressed" ResourceKey="TrackFillBrush" />
+          <StaticResource x:Key="SliderTrackFillDisabled" ResourceKey="TrackBrush" />
+          <StaticResource x:Key="SliderTrackValueFill" ResourceKey="AccentBrush" />
+          <StaticResource x:Key="SliderTrackValueFillPointerOver" ResourceKey="AccentBrush" />
+          <StaticResource x:Key="SliderTrackValueFillPressed" ResourceKey="AccentBrush" />
+          <StaticResource x:Key="SliderTrackValueFillDisabled" ResourceKey="AccentBrush" />
+          <StaticResource x:Key="SliderThumbBackground" ResourceKey="ThumbBrush" />
+          <StaticResource x:Key="SliderThumbBackgroundPointerOver" ResourceKey="ThumbBrush" />
+          <StaticResource x:Key="SliderThumbBackgroundPressed" ResourceKey="ThumbBrush" />
         </ResourceDictionary>
       </ResourceDictionary.ThemeDictionaries>
       <GridLength x:Key="SliderPreContentMargin">*</GridLength>
@@ -31,11 +36,6 @@
       <x:Double x:Key="SliderHorizontalThumbWidth">12</x:Double>
       <x:Double x:Key="SliderHorizontalThumbHeight">12</x:Double>
       <CornerRadius x:Key="SliderThumbCornerRadius">6</CornerRadius>
-      <SolidColorBrush x:Key="SliderTrackFillDisabled" Color="#1AFFFFFF" />
-      <SolidColorBrush x:Key="SliderTrackValueFillDisabled" Color="#1AFFFFFF" />
-      <SolidColorBrush x:Key="SliderThumbBackground" Color="#FFFFFFFF" />
-      <SolidColorBrush x:Key="SliderThumbBackgroundPointerOver" Color="#FFFFFFFF" />
-      <SolidColorBrush x:Key="SliderThumbBackgroundPressed" Color="#FFFFFFFF" />
       <SolidColorBrush x:Key="SliderThumbBackgroundDisabled" Color="Transparent" />
     </ResourceDictionary>
   </Window.Resources>
@@ -46,6 +46,9 @@
     </Style>
     <Style Selector="Slider.media:pointerover /template/ Thumb, Slider.media:focus /template/ Thumb, Slider.media:pressed /template/ Thumb">
       <Setter Property="Opacity" Value="1" />
+    </Style>
+    <Style Selector="Slider.media:disabled">
+      <Setter Property="Opacity" Value="0.4" />
     </Style>
     <!-- Pill tracks: the value fill draws over the track, so its end is a clean cap at the position. -->
     <Style Selector="Slider.media /template/ RepeatButton#PART_DecreaseButton">
@@ -63,7 +66,7 @@
       <Setter Property="FontFeatures" Value="+tnum" />
       <Setter Property="Width" Value="52" />
       <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource ChromeSecondaryBrush}" />
     </Style>
     <!-- Time glyphs line up with the outer icon glyphs of the control row. -->
     <Style Selector="TextBlock#TimeText">
@@ -83,7 +86,7 @@
          glyphs share the outer glyph edges of the control bar. -->
     <Style Selector="Border#MessageBar">
       <Setter Property="Padding" Value="22,6,16,6" />
-      <Setter Property="Background" Value="{DynamicResource BannerInfoBrush}" />
+      <Setter Property="Background" Value="{DynamicResource SurfaceElevatedBrush}" />
     </Style>
     <Style Selector="Border#MessageBar c|Icon#MessageIcon">
       <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
@@ -91,24 +94,19 @@
     <Style Selector="Grid#Root.narrow Border#MessageBar">
       <Setter Property="Padding" Value="16,6,10,6" />
     </Style>
-    <!-- Set by style, not locally, so the frosted and drop states below can replace them. -->
-    <Style Selector="Border#TransportBar">
+    <!-- The control bar and the playlist are one chrome around the video, parted from it by their fill alone.
+         Set by style, not locally, so the frosted and drop states below can replace them. -->
+    <Style Selector="Border#TransportBar, Border#PlaylistPanel">
       <Setter Property="Background" Value="{DynamicResource SurfaceBaseBrush}" />
     </Style>
-    <Style Selector="Border#PlaylistPanel">
-      <Setter Property="Background" Value="{DynamicResource SurfaceListBrush}" />
-    </Style>
-    <Style Selector=":is(Window).glass Border#TransportBar">
+    <Style Selector=":is(Window).glass Border#TransportBar, :is(Window).glass Border#PlaylistPanel">
       <Setter Property="Background" Value="{DynamicResource GlassBaseBrush}" />
-    </Style>
-    <Style Selector=":is(Window).glass Border#PlaylistPanel">
-      <Setter Property="Background" Value="{DynamicResource GlassListBrush}" />
     </Style>
     <Style Selector="Border#PlaylistPanel.drop">
       <Setter Property="Background" Value="{DynamicResource SelectionBrush}" />
     </Style>
-    <Style Selector="Border#MessageBar.error">
-      <Setter Property="Background" Value="{DynamicResource BannerDangerBrush}" />
+    <Style Selector="Border#PlaylistPanel TextBlock.caption">
+      <Setter Property="Foreground" Value="{DynamicResource ChromeSecondaryBrush}" />
     </Style>
     <Style Selector="Border#MessageBar.error c|Icon#MessageIcon">
       <Setter Property="Foreground" Value="{DynamicResource DangerBrush}" />
@@ -132,8 +130,9 @@
       <Setter Property="Background" Value="{DynamicResource SelectionBrush}" />
       <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
     </Style>
+    <!-- Hover does not cover the selection. -->
     <Style Selector="ListBox#PlaylistList ListBoxItem:selected:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="{DynamicResource SelectionHoverBrush}" />
+      <Setter Property="Background" Value="{DynamicResource SelectionBrush}" />
     </Style>
 
     <!-- Control bar spacing is set by style, not locally, so the narrow values below apply. -->
@@ -173,11 +172,14 @@
     <Style Selector="Grid#Root.narrow StackPanel#TransportButtons">
       <Setter Property="Spacing" Value="4" />
     </Style>
-    <Style Selector="Grid#Root.narrow Slider#VolumeSlider, Grid#Root.noFrostSwitch ToggleButton#FrostedGlassButton, Grid#Root.fullscreen ToggleButton#FrostedGlassButton">
+    <Style Selector="Grid#Root.narrow StackPanel#LeftGroup">
+      <Setter Property="Spacing" Value="4" />
+    </Style>
+    <Style Selector="Grid#Root.narrow Slider#VolumeSlider, Grid#Root.fullscreen Button#SettingsButton">
       <Setter Property="IsVisible" Value="False" />
     </Style>
-    <!-- The mini player keeps playback, mute, mini player and full screen; B, V, L, G, [ and ] still work. -->
-    <Style Selector="Grid#Root.compact Slider#VolumeSlider, Grid#Root.compact Button#SpeedButton, Grid#Root.compact Button#TracksButton, Grid#Root.compact ToggleButton#PlaylistButton, Grid#Root.compact ToggleButton#FrostedGlassButton, Grid#Root.compact Border#EmptyLogo, Grid#Root.compact Button#ShortcutsButton, Grid#Root.compact TextBlock#DropHint">
+    <!-- The mini player keeps playback, mute, mini player and full screen; B, V, L, G, F1, [ and ] still work. -->
+    <Style Selector="Grid#Root.compact Slider#VolumeSlider, Grid#Root.compact Button#SpeedButton, Grid#Root.compact Button#TracksButton, Grid#Root.compact ToggleButton#PlaylistButton, Grid#Root.compact Button#SettingsButton, Grid#Root.compact Button#ShortcutsButton, Grid#Root.compact TextBlock#DropHint">
       <Setter Property="IsVisible" Value="False" />
     </Style>
   </Window.Styles>
@@ -187,15 +189,6 @@
       <Panel x:Name="VideoArea" Background="{StaticResource SurfaceContentBrush}">
         <c:PlayerVideoView x:Name="VideoView" IsVisible="False" AutomationProperties.Name="Video" />
         <StackPanel x:Name="EmptyState" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="24">
-          <Border x:Name="EmptyLogo" Width="56" Height="56" CornerRadius="14" HorizontalAlignment="Center" Margin="0,0,0,20">
-            <Border.Background>
-              <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
-                <GradientStop Offset="0" Color="#FF6AA3FF" />
-                <GradientStop Offset="1" Color="#FF3466E0" />
-              </LinearGradientBrush>
-            </Border.Background>
-            <c:Icon FillData="{StaticResource IconPlay}" Width="28" Height="28" Margin="3,0,0,0" Foreground="White" />
-          </Border>
           <Button x:Name="OpenButton" Classes="primary" HorizontalAlignment="Center" Content="Open files…"
                   AutomationProperties.Name="Open files" ToolTip.Tip="Ctrl+O" Click="OnOpenClick" />
           <TextBlock x:Name="DropHint" Classes="caption" Text="or drop files here" HorizontalAlignment="Center"
@@ -205,8 +198,7 @@
         </StackPanel>
       </Panel>
 
-      <Border x:Name="PlaylistPanel" Grid.Column="1" Width="280" IsVisible="False"
-              BorderBrush="{DynamicResource SeparatorBrush}" BorderThickness="1,0,0,0">
+      <Border x:Name="PlaylistPanel" Grid.Column="1" Width="280" IsVisible="False">
         <DockPanel>
           <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto,Auto" Height="44" Margin="16,0,8,0">
             <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
@@ -238,7 +230,7 @@
                     <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                     <c:Icon Grid.Column="1" FillData="{StaticResource IconNowPlaying}" Width="14" Height="14"
                             DesignSize="14" Margin="8,0,0,0" IsVisible="{Binding IsCurrent}"
-                            Foreground="{DynamicResource AccentTextBrush}" />
+                            Foreground="{DynamicResource AccentBrush}" />
                   </Grid>
                 </DataTemplate>
               </ListBox.ItemTemplate>
@@ -250,8 +242,7 @@
       </Border>
     </Grid>
 
-    <Border x:Name="MessageBar" Grid.Row="0" IsVisible="False"
-            BorderBrush="{DynamicResource SeparatorBrush}" BorderThickness="0,0,0,1">
+    <Border x:Name="MessageBar" Grid.Row="0" IsVisible="False">
       <Grid ColumnDefinitions="Auto,*,Auto,Auto">
         <c:Icon x:Name="MessageIcon" Margin="0,0,10,0" VerticalAlignment="Center" />
         <TextBlock x:Name="MessageText" Grid.Column="1" TextWrapping="Wrap" VerticalAlignment="Center"
@@ -265,8 +256,7 @@
       </Grid>
     </Border>
 
-    <Border x:Name="TransportBar" Grid.Row="2"
-            BorderBrush="{DynamicResource SeparatorBrush}" BorderThickness="0,1,0,0">
+    <Border x:Name="TransportBar" Grid.Row="2">
       <Panel>
         <Grid x:Name="TransportControls" RowDefinitions="Auto,Auto">
           <Grid ColumnDefinitions="Auto,*,Auto">
@@ -278,14 +268,40 @@
             <TextBlock x:Name="DurationText" Grid.Column="2" Classes="time" TextAlignment="Right" />
           </Grid>
           <Grid Grid.Row="1" ColumnDefinitions="*,Auto,*">
-            <StackPanel x:Name="VolumeGroup" Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center">
-              <Button x:Name="MuteButton" Classes="icon"
-                      AutomationProperties.Name="Mute" ToolTip.Tip="Mute (M)" Click="OnMuteClick">
-                <c:Icon x:Name="MuteIcon" FillData="{StaticResource IconSpeaker}" Data="{StaticResource IconVolumeHigh}" />
+            <!-- Settings sits at the start of the row, where there is room at every window width. -->
+            <StackPanel x:Name="LeftGroup" Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center"
+                        Spacing="8">
+              <Button x:Name="SettingsButton" Classes="icon"
+                      AutomationProperties.Name="Settings" ToolTip.Tip="Settings">
+                <c:Icon Data="{StaticResource IconSettings}" />
+                <Button.Flyout>
+                  <Flyout Placement="TopEdgeAlignedLeft" FlyoutPresenterClasses="settings">
+                    <StackPanel Width="260" Spacing="12">
+                      <StackPanel x:Name="FrostedGlassGroup">
+                        <ToggleButton x:Name="FrostedGlassButton" Classes="row" Theme="{StaticResource ClearSwitchRow}"
+                                      Content="Frosted glass" />
+                        <TextBlock x:Name="FrostedGlassReason" Classes="settingNote" />
+                      </StackPanel>
+                      <Button x:Name="SettingsShortcutsButton" Classes="row" AutomationProperties.Name="Keyboard shortcuts"
+                              Click="OnShortcutsClick">
+                        <Grid ColumnDefinitions="*,Auto">
+                          <TextBlock Text="Keyboard shortcuts" VerticalAlignment="Center" />
+                          <TextBlock Grid.Column="1" Classes="caption" Text="F1" Margin="16,0,0,0" VerticalAlignment="Center" />
+                        </Grid>
+                      </Button>
+                    </StackPanel>
+                  </Flyout>
+                </Button.Flyout>
               </Button>
-              <Slider x:Name="VolumeSlider" Classes="media" Width="88" Margin="4,0,0,0" Minimum="0" Maximum="100"
-                      SmallChange="5" LargeChange="10" TickFrequency="1" IsSnapToTickEnabled="True"
-                      VerticalAlignment="Center" AutomationProperties.Name="Volume" />
+              <StackPanel x:Name="VolumeGroup" Orientation="Horizontal" VerticalAlignment="Center">
+                <Button x:Name="MuteButton" Classes="icon"
+                        AutomationProperties.Name="Mute" ToolTip.Tip="Mute (M)" Click="OnMuteClick">
+                  <c:Icon x:Name="MuteIcon" FillData="{StaticResource IconSpeaker}" Data="{StaticResource IconVolumeHigh}" />
+                </Button>
+                <Slider x:Name="VolumeSlider" Classes="media" Width="88" Margin="4,0,0,0" Minimum="0" Maximum="100"
+                        SmallChange="5" LargeChange="10" TickFrequency="1" IsSnapToTickEnabled="True"
+                        VerticalAlignment="Center" AutomationProperties.Name="Volume" />
+              </StackPanel>
             </StackPanel>
             <StackPanel x:Name="TransportButtons" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
               <Button x:Name="PreviousButton" Classes="transport" IsEnabled="False"
@@ -319,9 +335,6 @@
                             AutomationProperties.Name="Playlist" ToolTip.Tip="Playlist (L)" Click="OnPlaylistClick">
                 <c:Icon Data="{StaticResource IconPlaylist}" />
               </ToggleButton>
-              <ToggleButton x:Name="FrostedGlassButton" Classes="icon">
-                <c:Icon Data="{StaticResource IconFrostedGlass}" />
-              </ToggleButton>
               <ToggleButton x:Name="CompactButton" Classes="icon"
                             AutomationProperties.Name="Mini player" ToolTip.Tip="Mini player, always on top (T)"
                             Click="OnCompactClick">
@@ -337,7 +350,7 @@
         </Grid>
         <ProgressBar x:Name="ProgressStrip" Classes="strip" IsVisible="False" Height="3" MinHeight="3" VerticalAlignment="Bottom"
                      Minimum="0" Maximum="1" CornerRadius="0" Background="{DynamicResource TrackBrush}"
-                     Foreground="{DynamicResource TrackFillBrush}" AutomationProperties.Name="Playback progress" />
+                     Foreground="{DynamicResource AccentBrush}" AutomationProperties.Name="Playback progress" />
       </Panel>
     </Border>
   </Grid>

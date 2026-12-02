@@ -42,53 +42,133 @@ function Write-BackdropPreferenceFixture {
         (@{ frostedGlass = $Preferred } | ConvertTo-Json -Compress), [Text.UTF8Encoding]::new($false))
 }
 
-function Get-BackdropToggle {
-    param($AutomationRoot)
-    $backdropId = New-Object Windows.Automation.PropertyCondition (
-        [Windows.Automation.AutomationElement]::AutomationIdProperty, 'FrostedGlassButton')
-    $toggle = $AutomationRoot.FindFirst([Windows.Automation.TreeScope]::Descendants, $backdropId)
-    if ($null -eq $toggle -or $toggle.Current.IsOffscreen) {
-        throw 'The Frosted glass switch is missing from this window size.'
+# The frosted-glass switch is a row in the Settings flyout. Each helper opens Settings, works on the switch and
+# closes Settings again, so screenshots and pixel samples never include the flyout. Settings is looked up in
+# the main window; the open flyout is looked up there and among the process's other top-level windows.
+function Find-BackdropSettingsControl {
+    param($AutomationRoot, [string] $AutomationId)
+    $controlId = [Windows.Automation.PropertyCondition]::new(
+        [Windows.Automation.AutomationElement]::AutomationIdProperty, $AutomationId)
+    $process = [Windows.Automation.PropertyCondition]::new(
+        [Windows.Automation.AutomationElement]::ProcessIdProperty, $AutomationRoot.Current.ProcessId)
+    $roots = @($AutomationRoot) + @([Windows.Automation.AutomationElement]::RootElement.FindAll(
+        [Windows.Automation.TreeScope]::Children, $process))
+    foreach ($root in $roots) {
+        try {
+            $control = $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $controlId)
+            if ($null -ne $control -and -not $control.Current.IsOffscreen) { return $control }
+        } catch [Windows.Automation.ElementNotAvailableException] {
+            # A closing flyout can leave the accessibility tree between queries.
+        }
     }
-    return $toggle
+    return $null
+}
+
+function Find-BackdropToggle {
+    param($AutomationRoot)
+    Find-BackdropSettingsControl $AutomationRoot 'FrostedGlassButton'
+}
+
+function Get-BackdropFlyoutCount {
+    param($AutomationRoot)
+    $process = [Windows.Automation.PropertyCondition]::new(
+        [Windows.Automation.AutomationElement]::ProcessIdProperty, $AutomationRoot.Current.ProcessId)
+    @([Windows.Automation.AutomationElement]::RootElement.FindAll([Windows.Automation.TreeScope]::Children, $process) |
+        Where-Object { $_.Current.NativeWindowHandle -ne $AutomationRoot.Current.NativeWindowHandle }).Count
+}
+
+function Use-BackdropSettings {
+    param($AutomationRoot, [scriptblock] $Action)
+    $settingsId = [Windows.Automation.PropertyCondition]::new(
+        [Windows.Automation.AutomationElement]::AutomationIdProperty, 'SettingsButton')
+    $settings = $AutomationRoot.FindFirst([Windows.Automation.TreeScope]::Descendants, $settingsId)
+    if ($null -eq $settings -or $settings.Current.IsOffscreen) { return & $Action $null }
+    $flyoutsBefore = Get-BackdropFlyoutCount $AutomationRoot
+    $invoke = $settings.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern)
+    $invoke.Invoke()
+    try {
+        $openWait = [Diagnostics.Stopwatch]::StartNew()
+        $toggle = Find-BackdropToggle $AutomationRoot
+        # Player keeps the shortcuts row when blur is unsupported; Archive hides Settings entirely.
+        while ($null -eq $toggle -and
+               $null -eq (Find-BackdropSettingsControl $AutomationRoot 'SettingsShortcutsButton')) {
+            if ($openWait.Elapsed.TotalSeconds -gt 5) { throw 'Settings did not open.' }
+            Start-Sleep -Milliseconds 50
+            $toggle = Find-BackdropToggle $AutomationRoot
+        }
+        return & $Action $toggle
+    } finally {
+        if ($null -ne (Find-BackdropToggle $AutomationRoot) -or
+            $null -ne (Find-BackdropSettingsControl $AutomationRoot 'SettingsShortcutsButton') -or
+            (Get-BackdropFlyoutCount $AutomationRoot) -gt $flyoutsBefore) {
+            $invoke.Invoke()
+        }
+        $closeWait = [Diagnostics.Stopwatch]::StartNew()
+        while ($null -ne (Find-BackdropToggle $AutomationRoot) -or
+               $null -ne (Find-BackdropSettingsControl $AutomationRoot 'SettingsShortcutsButton') -or
+               (Get-BackdropFlyoutCount $AutomationRoot) -gt $flyoutsBefore) {
+            if ($closeWait.Elapsed.TotalSeconds -gt 5) { throw 'Settings did not close.' }
+            Start-Sleep -Milliseconds 50
+        }
+    }
 }
 
 function Get-BackdropToggleState {
     param($AutomationRoot)
-    $toggle = Get-BackdropToggle $AutomationRoot
-    $pattern = $toggle.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
-    return $pattern.Current.ToggleState -eq [Windows.Automation.ToggleState]::On
+    Use-BackdropSettings $AutomationRoot {
+        param($toggle)
+        if ($null -eq $toggle) { throw 'The Frosted glass switch is missing from Settings.' }
+        $pattern = $toggle.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
+        $pattern.Current.ToggleState -eq [Windows.Automation.ToggleState]::On
+    }
 }
 
 function Test-BackdropAvailable {
     param($AutomationRoot)
-    $backdropId = New-Object Windows.Automation.PropertyCondition (
-        [Windows.Automation.AutomationElement]::AutomationIdProperty, 'FrostedGlassButton')
-    $toggle = $AutomationRoot.FindFirst([Windows.Automation.TreeScope]::Descendants, $backdropId)
-    return $null -ne $toggle -and -not $toggle.Current.IsOffscreen -and $toggle.Current.IsEnabled
+    [bool](Use-BackdropSettings $AutomationRoot { param($toggle) $null -ne $toggle -and $toggle.Current.IsEnabled })
+}
+
+function Test-BackdropSwitchPresent {
+    param($AutomationRoot)
+    [bool](Use-BackdropSettings $AutomationRoot { param($toggle) $null -ne $toggle })
 }
 
 function Assert-BackdropSwitchAbsent {
     param($AutomationRoot)
-    $backdropId = New-Object Windows.Automation.PropertyCondition (
-        [Windows.Automation.AutomationElement]::AutomationIdProperty, 'FrostedGlassButton')
-    if ($null -ne $AutomationRoot.FindFirst([Windows.Automation.TreeScope]::Descendants, $backdropId)) {
+    if (Test-BackdropSwitchPresent $AutomationRoot) {
         throw 'UI Automation still exposes FrostedGlassButton on an unsupported renderer.'
     }
 }
 
 function Set-BackdropToggle {
     param($AutomationRoot, [bool] $Enabled)
-    $toggle = Get-BackdropToggle $AutomationRoot
-    if (-not $toggle.Current.IsEnabled) { throw 'Frosted glass is unavailable on this desktop.' }
-    if ((Get-BackdropToggleState $AutomationRoot) -ne $Enabled) {
+    Use-BackdropSettings $AutomationRoot {
+        param($toggle)
+        if ($null -eq $toggle) { throw 'The Frosted glass switch is missing from Settings.' }
+        if (-not $toggle.Current.IsEnabled) { throw 'Frosted glass is unavailable on this desktop.' }
         $pattern = $toggle.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
-        $pattern.Toggle()
-    }
-    $toggleWait = [Diagnostics.Stopwatch]::StartNew()
-    while ((Get-BackdropToggleState $AutomationRoot) -ne $Enabled) {
-        if ($toggleWait.Elapsed.TotalSeconds -gt 10) { throw 'The Frosted glass switch did not change state.' }
-        Start-Sleep -Milliseconds 50
+        if (($pattern.Current.ToggleState -eq [Windows.Automation.ToggleState]::On) -ne $Enabled) { $pattern.Toggle() }
+        $toggleWait = [Diagnostics.Stopwatch]::StartNew()
+        while (($pattern.Current.ToggleState -eq [Windows.Automation.ToggleState]::On) -ne $Enabled) {
+            if ($toggleWait.Elapsed.TotalSeconds -gt 10) { throw 'The Frosted glass switch did not change state.' }
+            Start-Sleep -Milliseconds 50
+        }
+    } | Out-Null
+}
+
+# Waits with Settings open until the switch reports the expected availability, then reads its state.
+function Wait-BackdropToggleEnabled {
+    param($AutomationRoot, [bool] $Enabled, [string] $Failure)
+    Use-BackdropSettings $AutomationRoot {
+        param($toggle)
+        if ($null -eq $toggle) { throw 'The Frosted glass switch is missing from Settings.' }
+        $policyWait = [Diagnostics.Stopwatch]::StartNew()
+        while ($toggle.Current.IsEnabled -ne $Enabled) {
+            if ($policyWait.Elapsed.TotalSeconds -gt 10) { throw $Failure }
+            Start-Sleep -Milliseconds 100
+        }
+        $pattern = $toggle.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
+        $pattern.Current.ToggleState -eq [Windows.Automation.ToggleState]::On
     }
 }
 
@@ -97,8 +177,7 @@ function Test-BackdropTransparencyPreference {
     if ($env:GITHUB_ACTIONS -ne 'true') {
         return [pscustomobject]@{ status = 'not-run'; reason = 'System preferences are changed only on disposable CI desktops.' }
     }
-    $toggle = Get-BackdropToggle $AutomationRoot
-    if (-not $toggle.Current.IsEnabled) {
+    if (-not (Test-BackdropAvailable $AutomationRoot)) {
         return [pscustomobject]@{ status = 'unverified'; reason = 'Native blur is unavailable before this check.' }
     }
     $registryPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
@@ -111,12 +190,9 @@ function Test-BackdropTransparencyPreference {
         if (-not $registryExisted) { New-Item -Path $registryPath -Force | Out-Null }
         New-ItemProperty -LiteralPath $registryPath -Name EnableTransparency -PropertyType DWord -Value 0 -Force | Out-Null
         [ClearBackdropFixture]::NotifySettingsChanged($ApplicationProcess.MainWindowHandle)
-        $policyWait = [Diagnostics.Stopwatch]::StartNew()
-        while ((Get-BackdropToggle $AutomationRoot).Current.IsEnabled) {
-            if ($policyWait.Elapsed.TotalSeconds -gt 10) { throw 'The running app did not react to disabled system transparency.' }
-            Start-Sleep -Milliseconds 100
+        if (Wait-BackdropToggleEnabled $AutomationRoot $false 'The running app did not react to disabled system transparency.') {
+            throw 'The disabled switch still reports an active effect.'
         }
-        if (Get-BackdropToggleState $AutomationRoot) { throw 'The disabled switch still reports an active effect.' }
         & $CaptureWindow 'system-transparency-off'
     } finally {
         if ($null -ne $originalValue) {
@@ -130,12 +206,8 @@ function Test-BackdropTransparencyPreference {
         }
         [ClearBackdropFixture]::NotifySettingsChanged($ApplicationProcess.MainWindowHandle)
     }
-    $policyWait.Restart()
-    while (-not (Get-BackdropToggle $AutomationRoot).Current.IsEnabled) {
-        if ($policyWait.Elapsed.TotalSeconds -gt 10) { throw 'Restoring system transparency did not restore switch availability.' }
-        Start-Sleep -Milliseconds 100
-    }
-    if ((Get-BackdropToggleState $AutomationRoot) -ne $preferredBefore) {
+    $preferredAfter = Wait-BackdropToggleEnabled $AutomationRoot $true 'Restoring system transparency did not restore switch availability.'
+    if ($preferredAfter -ne $preferredBefore) {
         throw 'A system policy change overwrote the saved appearance preference.'
     }
     & $CaptureWindow 'system-transparency-restored'

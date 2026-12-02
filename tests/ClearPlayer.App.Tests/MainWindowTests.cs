@@ -3,6 +3,7 @@ using Avalonia.Automation;
 using Avalonia.Automation.Peers;
 using Avalonia.Automation.Provider;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
@@ -193,6 +194,8 @@ public sealed class MainWindowTests
     }
 
     [AvaloniaTheory]
+    [InlineData(480, 0.25f)]
+    [InlineData(480, 1.75f)]
     [InlineData(600, 0.25f)]
     [InlineData(600, 1.75f)]
     [InlineData(620, 0.25f)]
@@ -214,6 +217,8 @@ public sealed class MainWindowTests
         Assert.True(gap >= 7.99, $"Utility gap is {gap:F2} px at width {width}, speed {rate}×.");
         var play = WindowBounds(Control<Button>(session.Window, "PlayPauseButton"), session.Window);
         Assert.InRange(Math.Abs(play.Center.X - session.Window.ClientSize.Width / 2), 0, 1);
+        var visible = AssertControlRowFits(session.Window, $"{width} px at {rate}×");
+        Assert.Contains(visible, item => item.Name == "SettingsButton");
     }
 
     [AvaloniaTheory]
@@ -573,6 +578,55 @@ public sealed class MainWindowTests
     }
 
     [AvaloniaFact]
+    public void SettingsHoldsTheFrostedGlassSwitchAndTheShortcuts()
+    {
+        // A recoverable restriction keeps the switch visible even without a native compositor.
+        using var session = new WindowSession(new RestrictedBackdropPolicy());
+        session.Window.Width = session.Window.MinWidth;
+        session.Window.Height = session.Window.MinHeight;
+        session.Window.OpenFiles([session.CreateFile("settings.mp4")]);
+        Flush();
+        var button = Control<Button>(session.Window, "SettingsButton");
+        Assert.Equal("Settings", AutomationProperties.GetName(button));
+
+        Click(button);
+        var flyout = Assert.IsType<Flyout>(button.Flyout);
+        Assert.True(flyout.IsOpen);
+        var frost = Control<ToggleButton>(session.Window, "FrostedGlassButton");
+        var reason = Control<TextBlock>(session.Window, "FrostedGlassReason");
+        var shortcuts = Control<Button>(session.Window, "SettingsShortcutsButton");
+        foreach (var row in new Avalonia.Controls.Control[] { frost, reason, shortcuts })
+        {
+            Assert.NotNull(TopLevel.GetTopLevel(row));
+            Assert.True(row.IsVisible && row.GetVisualAncestors().All(ancestor => ancestor.IsVisible),
+                $"{row.Name} is hidden in Settings.");
+            Assert.True(row.Bounds.Width > 0 && row.Bounds.Height > 0, $"{row.Name} has no usable bounds.");
+        }
+        Assert.Equal("Frosted glass", AutomationProperties.GetName(frost));
+        Assert.Equal("Keyboard shortcuts", AutomationProperties.GetName(shortcuts));
+        Assert.False(frost.IsEnabled);
+        Assert.Contains("contrast", reason.Text ?? "", StringComparison.OrdinalIgnoreCase);
+        // Opening moves focus to the first row that can take it; the disabled switch cannot.
+        Assert.True(shortcuts.IsFocused, "Opening Settings did not focus its first available row.");
+        Assert.True(session.Window.Backdrop.Preferred);
+        var popup = TopLevel.GetTopLevel(frost);
+        Assert.NotNull(popup);
+        Assert.NotSame(session.Window, popup);
+        SaveScreenshot(popup, "settings-restricted");
+
+        // Escape closes the flyout from its focused row.
+        KeyTap(popup, PhysicalKey.Escape);
+        Assert.False(flyout.IsOpen);
+
+        Click(button);
+        Click(shortcuts);
+        Assert.False(flyout.IsOpen);
+        var dialog = Assert.Single(session.Window.OwnedWindows.OfType<ShortcutsWindow>());
+        dialog.Close();
+        Flush();
+    }
+
+    [AvaloniaFact]
     public void CompactModeCanBeEnabledAndDisabled()
     {
         using var session = new WindowSession();
@@ -595,7 +649,7 @@ public sealed class MainWindowTests
                  {
                      "PlayPauseButton", "PreviousButton", "NextButton", "MuteButton",
                      "SeekSlider", "SpeedButton", "TracksButton",
-                     "PlaylistButton", "CompactButton", "FullscreenButton"
+                     "PlaylistButton", "CompactButton", "FullscreenButton", "SettingsButton"
                  })
         {
             var control = Control<Avalonia.Controls.Control>(session.Window, name);
@@ -652,29 +706,8 @@ public sealed class MainWindowTests
         Assert.True(playBounds.Center.Y > session.Window.ClientSize.Height / 2,
             "Playback controls must remain in the bottom part of the window.");
 
-        var names = new[]
-        {
-            "PreviousButton", "PlayPauseButton", "NextButton", "MuteButton", "VolumeSlider",
-            "SeekSlider", "SpeedButton", "TracksButton", "PlaylistButton", "FrostedGlassButton", "CompactButton",
-            "FullscreenButton", "TimeText", "DurationText"
-        };
-        var visible = names.Select(name => Control<Avalonia.Controls.Control>(session.Window, name))
-            .Where(control => control.IsVisible && control.GetVisualAncestors().All(ancestor => ancestor.IsVisible))
-            .Select(control => (control.Name, Bounds: WindowBounds(control, session.Window)))
-            .ToArray();
-        foreach (var item in visible)
-        {
-            Assert.True(item.Bounds.Width > 0 && item.Bounds.Height > 0, $"{item.Name} has no usable bounds.");
-            Assert.InRange(item.Bounds.Left, -0.5, session.Window.ClientSize.Width - item.Bounds.Width + 0.5);
-            Assert.InRange(item.Bounds.Top, -0.5, session.Window.ClientSize.Height - item.Bounds.Height + 0.5);
-        }
-        for (var first = 0; first < visible.Length; first++)
-        for (var second = first + 1; second < visible.Length; second++)
-        {
-            var overlap = visible[first].Bounds.Intersect(visible[second].Bounds);
-            Assert.False(overlap.Width > 0.5 && overlap.Height > 0.5,
-                $"{visible[first].Name} overlaps {visible[second].Name} at {width} × {height}.");
-        }
+        var visible = AssertControlRowFits(session.Window, $"{width} × {height}");
+        Assert.Equal(!compact, visible.Any(item => item.Name == "SettingsButton"));
         foreach (var name in new[] { "PreviousButton", "NextButton" })
         {
             var neighbour = visible.SingleOrDefault(item => item.Name == name);
@@ -700,6 +733,36 @@ public sealed class MainWindowTests
         Flush();
 
         Assert.Equal(1, session.Engine.DisposeCalls);
+    }
+
+    private static readonly string[] ControlRow =
+    [
+        "PreviousButton", "PlayPauseButton", "NextButton", "SettingsButton", "MuteButton", "VolumeSlider",
+        "SeekSlider", "SpeedButton", "TracksButton", "PlaylistButton", "CompactButton",
+        "FullscreenButton", "TimeText", "DurationText"
+    ];
+
+    // Every control the row shows has usable bounds inside the window and overlaps no other.
+    private static (string? Name, Rect Bounds)[] AssertControlRowFits(MainWindow window, string state)
+    {
+        var visible = ControlRow.Select(name => Control<Avalonia.Controls.Control>(window, name))
+            .Where(control => control.IsVisible && control.GetVisualAncestors().All(ancestor => ancestor.IsVisible))
+            .Select(control => (control.Name, Bounds: WindowBounds(control, window)))
+            .ToArray();
+        foreach (var item in visible)
+        {
+            Assert.True(item.Bounds.Width > 0 && item.Bounds.Height > 0, $"{item.Name} has no usable bounds at {state}.");
+            Assert.InRange(item.Bounds.Left, -0.5, window.ClientSize.Width - item.Bounds.Width + 0.5);
+            Assert.InRange(item.Bounds.Top, -0.5, window.ClientSize.Height - item.Bounds.Height + 0.5);
+        }
+        for (var first = 0; first < visible.Length; first++)
+        for (var second = first + 1; second < visible.Length; second++)
+        {
+            var overlap = visible[first].Bounds.Intersect(visible[second].Bounds);
+            Assert.False(overlap.Width > 0.5 && overlap.Height > 0.5,
+                $"{visible[first].Name} overlaps {visible[second].Name} at {state}.");
+        }
+        return visible;
     }
 
     private static T Control<T>(MainWindow window, string name) where T : Avalonia.Controls.Control =>
@@ -750,7 +813,7 @@ public sealed class MainWindowTests
         return Assert.IsAssignableFrom<IToggleProvider>(ControlAutomationPeer.CreatePeerForElement(item)).ToggleState;
     }
 
-    private static void KeyTap(Window window, PhysicalKey key, RawInputModifiers modifiers = RawInputModifiers.None)
+    private static void KeyTap(TopLevel window, PhysicalKey key, RawInputModifiers modifiers = RawInputModifiers.None)
     {
         window.KeyPressQwerty(key, modifiers);
         window.KeyReleaseQwerty(key, modifiers);
@@ -762,7 +825,7 @@ public sealed class MainWindowTests
             block => block.Text?.Contains(text, StringComparison.Ordinal) == true &&
                      block.IsVisible && block.GetVisualAncestors().All(ancestor => ancestor.IsVisible));
 
-    private static void SaveScreenshot(Window window, string name)
+    private static void SaveScreenshot(TopLevel window, string name)
     {
         var directory = Environment.GetEnvironmentVariable("CLEARPLAYER_TEST_ARTIFACTS") ??
                         Path.Combine(AppContext.BaseDirectory, "TestResults", "ui");

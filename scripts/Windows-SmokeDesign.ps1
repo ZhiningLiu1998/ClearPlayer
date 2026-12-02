@@ -157,7 +157,7 @@ function Set-DesignWindowSize {
 }
 
 function Save-DesignLayout {
-    param([string] $Name, [switch] $RequireUtilityGap)
+    param([string] $Name, [switch] $RequireUtilityGap, [switch] $Simplified)
     if (('ClearBackdropFixture' -as [type]) -and [ClearBackdropFixture]::IsRunning) {
         [ClearBackdropFixture]::PlaceBehind($process.MainWindowHandle)
         Start-Sleep -Milliseconds 100
@@ -175,7 +175,7 @@ function Save-DesignLayout {
     $controls = @(
         foreach ($id in @(
             'PreviousButton', 'PlayPauseButton', 'NextButton', 'MuteButton', 'VolumeSlider',
-            'SeekSlider', 'SpeedButton', 'TracksButton', 'PlaylistButton', 'FrostedGlassButton', 'CompactButton',
+            'SeekSlider', 'SpeedButton', 'TracksButton', 'PlaylistButton', 'SettingsButton', 'CompactButton',
             'FullscreenButton', 'MoreButton', 'TimeText', 'DurationText'
         )) {
             $control = Find-VisibleAppControl $id
@@ -190,6 +190,13 @@ function Save-DesignLayout {
     )
     $play = @($controls | Where-Object id -eq 'PlayPauseButton')
     if ($play.Count -ne 1) { throw 'The centered playback button is not visible.' }
+    $settings = @($controls | Where-Object id -eq 'SettingsButton')
+    if (-not $Simplified -and $settings.Count -ne 1) {
+        throw "Settings is not reachable in the normal window in $Name."
+    }
+    if ($Simplified -and $settings.Count -ne 0) {
+        throw "Settings remains visible in mini or full-screen mode in $Name."
+    }
     $offset = [Math]::Abs(
         ($play[0].x + $play[0].width / 2) - ($clientOrigin.X + $client.Right / 2))
     $next = @($controls | Where-Object id -eq 'NextButton')
@@ -503,6 +510,13 @@ function Invoke-DesignReviewJourney {
     Click-AppControl 'PlaylistButton'
     Set-DesignWindowSize 480 320 -Minimum
     Save-DesignLayout 'design-08-small'
+    Use-BackdropSettings $window {
+        param($toggle)
+        if ($null -eq (Find-BackdropSettingsControl $window 'SettingsShortcutsButton')) {
+            throw 'Keyboard shortcuts are missing from Settings at the minimum window size.'
+        }
+        Save-WindowImage 'design-08-small-settings' | Out-Null
+    }
     Click-AppControl 'PlaylistButton'
     Save-DesignLayout 'design-08b-small-playlist'
     Click-AppControl 'PlaylistButton'
@@ -517,9 +531,9 @@ function Invoke-DesignReviewJourney {
             $current.Right -eq 480 -and $current.Bottom -eq 340
     }
     Start-Sleep -Milliseconds 250
-    Save-DesignLayout 'design-09-mini-default'
+    Save-DesignLayout 'design-09-mini-default' -Simplified
     Set-DesignWindowSize 320 200 -Minimum
-    Save-DesignLayout 'design-09-mini'
+    Save-DesignLayout 'design-09-mini' -Simplified
     Send-ApplicationKey -VirtualKey 0x54 -Name T
     Wait-For -Description 'the normal client size after leaving mini mode' -Condition {
         $current = [ClearPlayerSmokeWindow+Rect]::new()
@@ -540,10 +554,10 @@ function Invoke-DesignReviewJourney {
             $current.Bottom -eq $result.designReview.display.height
     }
     Start-Sleep -Milliseconds 250
-    Save-DesignLayout 'design-10-fullscreen'
+    Save-DesignLayout 'design-10-fullscreen' -Simplified
     Click-AppControl 'PlaylistButton'
     Click-AppControl 'ClearPlaylistButton'
-    Save-DesignLayout 'design-10b-fullscreen-cleared'
+    Save-DesignLayout 'design-10b-fullscreen-cleared' -Simplified
     Send-ApplicationKey -VirtualKey 0x46 -Name F
     Wait-For -Description 'leaving full screen after clearing the playlist' -Condition {
         $control = Find-VisibleAppControl 'FullscreenButton'

@@ -10,7 +10,7 @@
   <Grid Margin="24,20,24,20" ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto">
     <c:Icon Data="{StaticResource IconError}" Width="20" Height="20" Margin="0,0,12,0" VerticalAlignment="Top"
             Foreground="{DynamicResource DangerBrush}" />
-    <TextBlock Grid.Column="1" Classes="heading" FontSize="{StaticResource TitleFontSize}"
+    <TextBlock Grid.Column="1" Classes="heading"
                Text="ClearPlayer can't start" AutomationProperties.AutomationId="StartupErrorTitle" />
     <TextBlock Grid.Row="1" Grid.Column="1" Margin="0,4,0,0" TextWrapping="Wrap"
                Foreground="{DynamicResource TextSecondaryBrush}"

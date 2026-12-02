@@ -4,6 +4,11 @@ ClearPlayer and ClearArchive share one visual standard. Its values live in
 `src/<App>.App/Styles/ClearFoundation.axaml`, which is identical in both repositories; this file
 explains them. Each app keeps its own layout and the components only it has.
 
+The standard uses the Larry design language (LarryTools `design/apple/spec.md`, Windows values): one
+low-saturation graphite accent, muted status colours, glass in the chrome only, and every general
+preference in one Settings flyout. The values are copied, not shared at run time; the apps depend on
+nothing outside their own package.
+
 ## Using it
 
 - Add `<StyleInclude Source="/Styles/ClearFoundation.axaml" />` as the first entry of
@@ -16,7 +21,7 @@ explains them. Each app keeps its own layout and the components only it has.
   radii, geometry, the fixed accent brushes, `FocusRing` and app-only fixed brushes can use
   `StaticResource`.
 - Values only one app needs stay in that app, named for their role (for example ClearPlayer's
-  `SurfaceContentBrush`, ClearArchive's `FieldBrush`, `FolderBrush`, `DropZoneBrush`, `ScrimBrush`).
+  `SurfaceContentBrush`, ClearArchive's `FieldBrush`, `DropZoneBrush`, `ScrimBrush`).
 - The frosted window backdrop is `src/<App>.App/Appearance/WindowBackdrop.cs` (namespace
   `Clear.Appearance`), also identical in both repositories; see "Window backdrop".
 - To change the standard, edit both copies of the shared files and this document the same way, then
@@ -34,66 +39,68 @@ explains them. Each app keeps its own layout and the components only it has.
 
 | Key | Light | Dark | Use |
 | --- | --- | --- | --- |
-| `SurfaceBaseBrush` | `#F5F5F7` | `#141416` | Window chrome, toolbars, control bar, dialogs |
-| `SurfaceListBrush` | `#FFFFFF` | `#19191C` | Lists and side panels |
-| `SurfaceElevatedBrush` | `#FFFFFF` | `#2A2A2E` | Menus, tooltips, cards |
-| `BannerInfoBrush` | `#EEF2F9` | `#2A2A2E` | Info and success banners |
-| `BannerDangerBrush` | `#FCEBEA` | `#33191C` | Error banners |
-| `SeparatorBrush` | `#1A000000` | `#17FFFFFF` | 1 px hairlines |
-| `ElevatedBorderBrush` | `#24000000` | `#1FFFFFFF` | Outline of menus, tooltips, cards, keycaps |
-| `TextPrimaryBrush` | `#1D1D20` | `#F2F2F5` | Text and glyphs |
-| `TextSecondaryBrush` | `#606068` | `#A1A1A8` | Captions, times, counts, info glyphs |
-| `TextTertiaryBrush` | `#A1A1A8` | `#6E6E76` | Disabled text and glyphs only |
-| `IconSecondaryBrush` | `#48484E` | `#D1D1D6` | Icon buttons at rest |
-| `FillHoverBrush` | `#0A000000` | `#12FFFFFF` | Hover |
-| `FillPressedBrush` | `#14000000` | `#1FFFFFFF` | Pressed |
-| `FillSelectedBrush` | `#0F000000` | `#1AFFFFFF` | Toggled icon buttons, keycaps |
-| `SelectionBrush` | `#242F6FE0` | `#384C8DFF` | Selected rows, drop target |
-| `SelectionHoverBrush` | `#302F6FE0` | `#484C8DFF` | Selected row under the pointer |
-| `AccentTextBrush` | `#2F6FE0` | `#8AB4FF` | Text actions, checkmarks, toggled glyphs, current item |
-| `DangerBrush` | `#D93025` | `#FF6B6B` | Error glyphs and messages |
-| `SuccessBrush` | `#1E8E3E` | `#57C470` | Success glyph |
-| `TrackBrush`, `TrackFillBrush` | `#1F000000`, `#1D1D20` | `#2EFFFFFF`, `#F2F2F5` | Slider and progress tracks |
-| `PushBrush`, `PushHoverBrush`, `PushPressedBrush` | `#FFFFFF`, `#F7F7F9`, `#ECECEF` | `#14FFFFFF`, `#1FFFFFFF`, `#29FFFFFF` | Push buttons |
-| `PushBorderBrush` | `#24000000` | none | Push button outline |
-| `DisabledBorderBrush` | `#1F000000` | `#1AFFFFFF` | Outline of disabled buttons and fields |
+| `SurfaceBaseBrush` | `#E8E8EA` | `#171717` | Chrome: toolbar, footer, control bar, playlist; dialogs |
+| `SurfaceListBrush` | `#F2F2F2` | `#1E1E1E` | Content: the file list |
+| `SurfaceElevatedBrush` | `#FFFFFF` | `#262628` | Menus, flyouts, tooltips, cards, banners |
+| `SeparatorBrush` | `#14000000` | `#18FFFFFF` | 1 px hairlines; outline of menus, flyouts, cards, keycaps, the drawn window frame, push buttons and fields |
+| `StrongLineBrush` | `#AAAAAA` | `#646464` | Outline of a push button or field under the pointer |
+| `TextPrimaryBrush` | `#1C1C1E` | `#F2F2F7` | Text and glyphs |
+| `TextSecondaryBrush` | `#6C6C70` | `#A1A1A6` | Captions, counts and glyphs on content, cards and flyouts |
+| `ChromeSecondaryBrush` | `#4A4A4E` | `#AEAEB3` | Secondary text and glyphs on chrome, glass or not; icon buttons at rest; field placeholders |
+| `TextTertiaryBrush` | `#9B9BA0` | `#76767B` | Inactive window titles only |
+| `FillHoverBrush` | `#0F1C1C1E` | `#0FF2F2F7` | Hover, 6 % of the text colour |
+| `FillPressedBrush` | `#E2E2E2` | `#3C3C3C` | Pressed |
+| `FillSelectedBrush` | `#141C1C1E` | `#1AF2F2F7` | Toggled icon buttons, keycaps |
+| `SelectionBrush` | `#BCC3CA` | `#485056` | Selected rows, drop target (the accent mixed into the base) |
+| `AccentBrush` | `#4A6076` | `#9AB0C4` | The one accent: primary button, switches that are on, slider and progress fills, focus ring, text actions, checkmarks, toggled glyphs, folders, the current item |
+| `OnAccentBrush` | `#FFFFFF` | `#141414` | Text and thumbs on the accent |
+| `DangerBrush` | `#A14A46` | `#D98A86` | Error glyphs and messages |
+| `SuccessBrush` | `#3F7A5A` | `#7FB08F` | Success glyph |
+| `TrackBrush`, `ThumbBrush` | `#C6C6C6`, `#FFFFFF` | `#4E4E4E`, `#E6E6E6` | Slider, progress and switch tracks; slider and switch thumbs |
 
-The same in both themes: `AccentBrush` `#4C8DFF` (focus ring, drop outline), `AccentFillBrush`
-`#2F6FE0` with `AccentFillHoverBrush` `#2A64CC` and `AccentFillPressedBrush` `#2559B6`, and
-`OnAccentBrush` white. Filled buttons darken on hover and press, so white text keeps at least
-4.7:1. Color marks state, errors and the one primary action of a view; everything else is neutral.
+Color marks state, errors and the one primary action of a view; everything else is neutral. Status
+colours are glyphs and short text on opaque surfaces, never backgrounds. Contrast, as in Larry: text on
+the selection 9.56 light and 7.36 dark; the accent with its foreground 6.51 and 8.23; secondary text
+on content 4.67 and 6.48. The primary button is 88 % opaque under the pointer.
 
 ## Type
 
-- Font: `Segoe UI, Microsoft YaHei UI, Yu Gothic UI, Malgun Gothic, Microsoft JhengHei UI`
-  (`ContentControlThemeFontFamily`, also set on every window). Characters a font lacks fall back to
-  the next one, so file names in other scripts do not show missing glyphs; Microsoft YaHei UI comes
-  first and also draws Japanese kana and kanji. Chinese names were checked on Windows.
+- Font: `Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI, Yu Gothic UI, Malgun Gothic,
+  Microsoft JhengHei UI, Noto Sans SC` (`ContentControlThemeFontFamily`, also set on every window).
+  Windows 10 has no Segoe UI Variable and uses Segoe UI. Characters a font lacks fall back to the next
+  one, so file names in other scripts do not show missing glyphs; Microsoft YaHei UI comes first among
+  the CJK fonts and also draws Japanese kana and kanji. Chinese names were checked on Windows.
 - Sizes: `CaptionFontSize` 12 for captions, times, column headers, keycaps and menu section titles;
-  `BodyFontSize` 13 for text, controls and menus; `TitleFontSize` 15 SemiBold for titles.
+  `BodyFontSize` 14 for text, controls, menus and titles. Titles are SemiBold at the body size; the
+  size and position carry the hierarchy, not extra weight.
 - Weights: Regular and SemiBold only. Sentence case; an ellipsis marks a command that asks for more
-  input.
+  input. Metadata stands in columns (ClearArchive's footer parts are an em space apart), never joined
+  by `·` or `•`.
 
 ## Spacing, shape and size
 
 - Spacing on a 4 px grid (4, 8, 12, 16, 24, 32); window edges 16 px, 12 px in small windows. A few
   insets are set so text lines up with a glyph edge, such as 10 px between a 20 px icon and its text.
-- No visible right angle: every shape that stands on its own is rounded. `ControlCornerRadius` 6
-  for buttons, fields, rows, menu items, header cells and tooltips; `OverlayCornerRadius` 10 for
-  menus, dialogs, cards and drop zones; 4 for keycaps; half the thickness (a pill) for slider tracks,
-  progress fills and scroll bar thumbs and tracks; 8 for the window outline on Windows. ClearPlayer's
-  play, previous and next buttons are round, and a focus ring is the shape's radius + 2.
+- No visible right angle: every shape that stands on its own is rounded. `ControlCornerRadius` 7
+  for buttons, fields, rows, header cells and tooltips; `OverlayCornerRadius` 10 for menus,
+  flyouts, dialogs, cards and drop zones, with a 4 px inset and `ItemCornerRadius` 6 for the items
+  inside, so the corners stay concentric; `CompactCornerRadius` 5 for the small buttons inside fields;
+  4 for keycaps and check boxes; half the thickness (a pill) for switch, slider and progress tracks and
+  scroll bar thumbs and tracks; 8 for the window outline on Windows. ClearPlayer's play, previous and
+  next buttons are round.
+- No lines between areas: chrome, content and banners meet flush and are told apart by their fill.
+  Hairlines stay inside an area, such as under ClearArchive's column header and between menu groups.
 - Straight on purpose: seams between flush full-width or full-height bands (title bar, toolbar,
-  control bar, banners, list area, sidebar) and their T-junctions; the media picture, which is never
+  control bar, banners, list area, playlist) and their T-junctions; the media picture, which is never
   cropped; rows cut by a scroll edge; system-owned UI such as file pickers and native caption
   buttons; and windows that are maximized or full screen, whose edges are the screen's.
 - Window outline (`Appearance/WindowCorners.cs`; each window calls `WindowCorners.Attach` in its
   constructor). macOS rounds titled windows itself. On Windows 11 with a hardware graphics adapter
   the app requests rounded corners and Windows draws them with its shadow and native title bar.
-  Elsewhere on Windows (Windows 10, software rendering) the app draws the frame: radius 8 with an
-  `ElevatedBorderBrush` hairline, and a 32 px title bar with the window icon, the title in
+  Elsewhere on Windows (Windows 10, software rendering) the app draws the frame: radius 8 with a
+  `SeparatorBrush` hairline, and a 32 px title bar with the window icon, the title in
   `CaptionFontSize` and 46 px minimize, maximize and close buttons with 1.5 px glyphs. Hover and
-  press fill a radius-6 shape inset 4 px, red for Close, while the whole button takes the pointer;
+  press fill a rounded shape inset 4 px, red for Close, while the whole button takes the pointer;
   an inactive window dims its title and glyphs; F1 and dialogs show only Close. The window keeps
   its native styles, and the title bar and buttons answer Windows' hit test as the caption and as
   minimize, maximize and close; in a restored window Close is handled by the app below the top
@@ -107,7 +114,7 @@ The same in both themes: `AccentBrush` `#4C8DFF` (focus ring, drop outline), `Ac
   composited windows cannot paint a caption in its place.
 - Icon buttons 32 px, small icon buttons 28 px, both with 20 px icons. Push and primary buttons 32 px
   high, at least 80 px wide, 16 px side padding. Text actions 28 px high. List rows 32 px, menu
-  items 28 px.
+  items 28 px, settings rows 32 px with a 38 × 22 switch.
 
 ## Icons
 
@@ -115,48 +122,74 @@ Each app's `Controls/Icon.cs` (the same code) strokes `Data` at 1.5 px with roun
 and fills `FillData` without an outline, scaled from `DesignSize` (default 20). Glyphs are drawn
 on a 20-unit grid, so one unit is one pixel at 100 %: straight strokes sit on n.25 or n.75, and
 filled shapes keep their straight edges on whole units where the shape allows. Smaller marks use their own grid at their own size (16, 14, 12).
-`IconInfo`, `IconError` and `IconClose` are shared; a meaning that already has a glyph reuses it.
+`IconInfo`, `IconError`, `IconClose` and `IconSettings` (Larry's gear) are shared; a meaning that
+already has a glyph reuses it.
 
 ## States
 
 | State | Look |
 | --- | --- |
-| Hover, pressed | `FillHoverBrush`, `FillPressedBrush` |
-| Selected row | `SelectionBrush`; `SelectionHoverBrush` under the pointer; hover alone stays neutral |
-| Toggled icon button | `FillSelectedBrush`, glyph in `AccentTextBrush` |
-| Disabled | `TextTertiaryBrush`, no fill; push and primary buttons and fields keep a `DisabledBorderBrush` hairline |
-| Primary button | `AccentFillBrush` with `OnAccentBrush` SemiBold text |
+| Hover, pressed | `FillHoverBrush`, `FillPressedBrush`; push buttons and fields also take `StrongLineBrush` |
+| Selected row | `SelectionBrush`, also under the pointer; hover never covers the selection |
+| Toggled icon button | `FillSelectedBrush`, glyph in `AccentBrush` |
+| Switch | Track `TrackBrush` with a `ThumbBrush` thumb; on: `AccentBrush` track, `OnAccentBrush` thumb |
+| Disabled | The resting look at 40 % opacity; a label beside a disabled field dims with it |
+| Primary button | `AccentBrush` with `OnAccentBrush` text |
 
 Shared classes: `Button.icon` and `ToggleButton.icon` (with `Button.icon.small`), `Button.push`,
-`Button.primary` and `Button.link`.
+`Button.primary`, `Button.link`, the `ClearSwitchRow` theme with the `row` class, and the `settings`
+flyout presenter class.
 
 ## Keyboard focus
 
-`FocusRing` is a 2 px `AccentBrush` ring just outside the control with radius + 2 (8 for the
-6 px controls), not clipped by the parent. It is set for `Button`, `ToggleButton`, `ListBoxItem`,
-`CheckBox`, `TextBox` and `Slider`, and Avalonia shows it only after keyboard navigation. A row whose
+`FocusRing` is a 2 px `AccentBrush` ring 1 px outside the control with radius + 3 (10 for the
+7 px controls; `ItemFocusRing`, 9, for the rows of a flyout, which carry the `row` class), not
+clipped by the parent. It is set for `Button`, `ToggleButton`, `ListBoxItem`, `CheckBox`, `TextBox`
+and `Slider`, and Avalonia shows it only after keyboard navigation, never after a click. A row whose
 highlight is inset makes the highlight its own bounds, so the ring follows it. ClearPlayer's round
-transport buttons use the same ring with radius 20 and 24.
+transport buttons use the same ring with radius 21 and 25. A focused field shows its accent outline
+however it was focused, since that is where typing goes.
 
 ## Feedback
 
-A banner is one row: a 20 px status glyph, the message (13 px, wraps), an optional text action
-(`Button.link`) and a dismiss button (`Button.icon.small` with `IconClose`).
+A banner is one row on `SurfaceElevatedBrush`, flush with its neighbours: a 20 px status glyph, the
+message (14 px, wraps), an optional text action (`Button.link`) and a dismiss button
+(`Button.icon.small` with `IconClose`). The glyph carries the kind; the background is the same for all.
 
-| Kind | Glyph | Background | Used for |
-| --- | --- | --- | --- |
-| Info | `IconInfo`, `TextSecondaryBrush` | `BannerInfoBrush` | Confirmations and outcomes that are neither success nor failure, such as an extraction that wrote no files |
-| Success | ClearArchive's check in a circle, `SuccessBrush` | `BannerInfoBrush` | Work that completed and wrote files |
-| Error | `IconError`, `DangerBrush` | `BannerDangerBrush` | Failures; the banner stays until it is dismissed or replaced |
+| Kind | Glyph | Used for |
+| --- | --- | --- |
+| Info | `IconInfo`, `TextSecondaryBrush` | Confirmations and outcomes that are neither success nor failure, such as an extraction that wrote no files |
+| Success | ClearArchive's check in a circle, `SuccessBrush` | Work that completed and wrote files |
+| Error | `IconError`, `DangerBrush` | Failures; the banner stays until it is dismissed or replaced |
+
+An empty view says so in one line of `TextSecondaryBrush` text, without a large glyph or a second
+line: ClearArchive shows “Drop an archive to open it”, “No results” or “This folder is empty”.
 
 ClearPlayer shows banners above the video and closes info banners after a few seconds; ClearArchive
 shows them below the list. A one-click destructive action offers Undo in its banner.
 
 ## Menus and tooltips
 
-`SurfaceElevatedBrush` with an `ElevatedBorderBrush` outline: menus have radius 10 and a 4 px inset,
-28 px items with radius 6 and hairline separators; tooltips have radius 6. ClearPlayer marks the
-current choice with an `AccentTextBrush` checkmark and shows dimmed section titles.
+Opaque `SurfaceElevatedBrush` with a `SeparatorBrush` outline, never glass: menus and flyouts have
+radius 10 and a 4 px inset, 28 px items with radius 6 and hairline separators; tooltips have radius 7.
+Avalonia draws a pop-up in a window of its own that ends at the menu's edge, so pop-ups carry no
+shadow (Larry's WPF menus have a light one); the in-window password card has Larry's shadow. Disabled
+menu items are shown at 40 %. ClearPlayer marks the current choice with an `AccentBrush` checkmark and
+shows dimmed section titles.
+
+## Settings
+
+Every general preference sits in one Settings flyout behind `Button.icon` `SettingsButton` with
+`IconSettings`. The flyout uses the `settings` presenter class and holds rows 260 px wide; groups are
+12 px apart, without titles. Opening it moves focus to the first row that can take it; Esc, a click
+outside or the button again closes it. A row that a system setting disables keeps its place at 40 %,
+and one line of `CaptionFontSize` `TextSecondaryBrush` text under it says why.
+
+| | ClearPlayer | ClearArchive |
+| --- | --- | --- |
+| Place | Start of the control row, so it fits every window width; the flyout opens upward | End of the toolbar; the flyout opens downward |
+| Rows | Frosted glass; Keyboard shortcuts (F1) | Frosted glass |
+| Hidden | In the mini player and in full screen (G and F1 still work); the frosted glass row where the frost can never work | Where the frost can never work, since nothing else is in it |
 
 ## Window backdrop
 
@@ -165,10 +198,11 @@ system compositor through Avalonia's window transparency: acrylic on Windows 11 
 later) and the behind-window effect view on macOS. There is no blur inside the app, no screen
 capture and no animation; dialogs stay opaque.
 
-- Chrome takes the frost, content does not: ClearPlayer's control bar (`GlassBaseBrush`) and playlist
-  (`GlassListBrush`); ClearArchive's toolbar and footer (`GlassBaseBrush`). The video canvas, the
-  file list, banners, cards, fields, menus and tooltips keep their opaque surfaces, and every state
-  keeps its usual token on top of the tint.
+- Chrome takes the frost, content does not: ClearPlayer's control bar and playlist and ClearArchive's
+  toolbar and footer take `GlassBaseBrush`, the chrome colour at 82 % as in Larry. The video canvas,
+  the file list, banners, cards, fields, menus, flyouts and tooltips keep their opaque surfaces, and
+  every state keeps its usual token on top of the tint. Text on chrome is `TextPrimaryBrush` or
+  `ChromeSecondaryBrush`, never `TextSecondaryBrush` or a status colour.
 - `WindowBackdrop.Attach(window, opaqueBackgroundKey, settings, policy)` in the window constructor
   requests the blur and adds the `glass` class to the window only when the platform reports a blur
   level. Styles under `:is(Window).glass` switch the chrome to the tints; a background they replace
@@ -187,10 +221,12 @@ capture and no animation; dialogs stay opaque.
   much it costs. Turning it off
   removes the native effect (`Transparent` on Windows, `None` on macOS), and the fallback background
   is the theme surface, never white.
-- The switch is one `ToggleButton.icon` named `FrostedGlassButton` with `IconFrostedGlass`;
-  `BindSwitch` gives it its name and state. It is hidden where the frost can never work (Windows 10,
-  a platform without blur) and disabled, with the reason as its tooltip, while a system setting turns
-  it off. The choice is on by default and saved per app in `%LOCALAPPDATA%\<App>\settings.json`
+- The switch is the `ClearSwitchRow` `FrostedGlassButton` in Settings, with the `FrostedGlassReason`
+  line under it; `BindSwitch(button, reason)` gives them their name, state and text. Both are hidden
+  where the frost can never work (Windows 10, a platform without blur). While a system setting turns
+  it off, the switch is disabled and the line, and the switch's help text for assistive technology,
+  say why. Unlike Larry, which follows the system setting only, Clear keeps this switch so a saved
+  choice is never lost. The choice is on by default and saved per app in `%LOCALAPPDATA%\<App>\settings.json`
   only when it changes. System settings are read at start, on activation, on theme or contrast
   changes and, on Windows, on settings, power-saving and session messages; macOS picks up changes at
   the next activation. The native effect is requested only while the window is shown and not full
@@ -199,21 +235,19 @@ capture and no animation; dialogs stay opaque.
 
 | Key | Light | Dark |
 | --- | --- | --- |
-| `GlassBaseBrush` | `#EBF5F5F7` (92 %) | `#D9141416` (85 %) |
-| `GlassListBrush` | `#EBFFFFFF` (92 %) | `#E619191C` (90 %) |
+| `GlassBaseBrush` | `#D1E8E8EA` (82 %) | `#D1171717` (82 %) |
 
-The tints are the lightest that keep, in the worst case (a white backdrop behind a dark window, a
-black one behind a light window, alpha compositing in sRGB), secondary text at 4.5:1 and the accent
-glyph of a toggled button at 3:1 also under its hover and pressed fills: secondary text on dark base
-4.63, dark list 5.16, light base 4.81, light list 5.23; toggled glyph under the pressed fill 3.89 dark
-and 3.05 light; primary text at rest 10.6 or more. `AccentTextBrush` text on a light tint over black stays
-below 4.5:1, so light frosted chrome carries accent only as glyphs.
+In the worst case (a white backdrop behind a dark window, a black one behind a light window, alpha
+compositing in sRGB) text on the tint keeps 9.17 light and 9.15 dark, `ChromeSecondaryBrush` 4.75 and
+4.62, and the accent glyph of a toggled button 3.05 and 3.44 (5.03 and 4.93 under the pressed fill).
+`TextSecondaryBrush` would fall to 2.82 and 3.97, which is why chrome uses its own secondary tone.
+Accent text on a light tint over black stays below 4.5:1, so light frosted chrome carries accent only
+as glyphs.
 
 ## Small windows
 
 Small windows reduce spacing and hide secondary controls before anything else; every function stays
-reachable through a visible control or a shortcut. ClearPlayer hides the frosted glass switch below
-640 px, in the mini player and in full screen (key G); below 600 px it uses 12 px edges and 28 px
-option buttons and hides the volume slider; the mini player also hides speed, audio and subtitles,
-and playlist (their keys still work). ClearArchive below 640 px hides the packed and
+reachable through a visible control or a shortcut, and Settings stays visible at every normal window
+size. ClearPlayer below 600 px uses 12 px edges and 28 px option buttons and hides the volume slider;
+the mini player hides Settings, speed, audio and subtitles, and playlist (their keys still work). ClearArchive below 640 px hides the packed and
 modified columns, shortens the path and gives the overwrite option and the actions their own row.

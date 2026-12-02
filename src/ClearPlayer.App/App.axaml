@@ -54,7 +54,7 @@
       <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
       <Setter Property="FocusAdorner">
         <FocusAdornerTemplate>
-          <Border Margin="-2" BorderThickness="2" CornerRadius="20" BorderBrush="{StaticResource AccentBrush}" AdornerLayer.IsClipEnabled="False" />
+          <Border Margin="-3" BorderThickness="2" CornerRadius="21" BorderBrush="{DynamicResource AccentBrush}" AdornerLayer.IsClipEnabled="False" />
         </FocusAdornerTemplate>
       </Setter>
     </Style>
@@ -73,7 +73,10 @@
     </Style>
     <Style Selector="Button.transport:disabled /template/ ContentPresenter#PART_ContentPresenter">
       <Setter Property="Background" Value="Transparent" />
-      <Setter Property="Foreground" Value="{DynamicResource TextTertiaryBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+    </Style>
+    <Style Selector="Button.transport:disabled">
+      <Setter Property="Opacity" Value="0.4" />
     </Style>
     <Style Selector="Button.transport c|Icon">
       <Setter Property="Width" Value="20" />
@@ -85,7 +88,7 @@
       <Setter Property="CornerRadius" Value="22" />
       <Setter Property="FocusAdorner">
         <FocusAdornerTemplate>
-          <Border Margin="-2" BorderThickness="2" CornerRadius="24" BorderBrush="{StaticResource AccentBrush}" AdornerLayer.IsClipEnabled="False" />
+          <Border Margin="-3" BorderThickness="2" CornerRadius="25" BorderBrush="{DynamicResource AccentBrush}" AdornerLayer.IsClipEnabled="False" />
         </FocusAdornerTemplate>
       </Setter>
     </Style>
@@ -102,7 +105,7 @@
       <Setter Property="Padding" Value="6,0" />
     </Style>
     <Style Selector="Button.icon.value.changed /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
     </Style>
 
     <!-- Menus: a checkmark for the current choice and dimmed section titles. -->
@@ -110,13 +113,34 @@
       <Setter Property="Content">
         <Template>
           <c:Icon Data="{StaticResource IconCheck}" Width="16" Height="16" DesignSize="16"
-                  Foreground="{DynamicResource AccentTextBrush}" />
+                  Foreground="{DynamicResource AccentBrush}" />
         </Template>
       </Setter>
     </Style>
     <Style Selector="MenuItem.section">
       <Setter Property="FontSize" Value="{StaticResource CaptionFontSize}" />
       <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+
+    <!-- A settings row that opens something; the key that does the same sits at its end. -->
+    <Style Selector="Button.row">
+      <Setter Property="MinHeight" Value="32" />
+      <Setter Property="Padding" Value="8,0" />
+      <Setter Property="CornerRadius" Value="{StaticResource ItemCornerRadius}" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.row:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource FillHoverBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+    </Style>
+    <Style Selector="Button.row:pressed /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource FillPressedBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
     </Style>
   </Application.Styles>
 </Application>

@@ -228,6 +228,7 @@ public sealed class WindowBackdropTests
         AssertOpaque(session);
         AssertBlurIsNotRequested(session);
         Assert.False(session.Switch.IsEnabled);
+        Assert.True(session.Reason.IsVisible);
 
         policy.Availability = BackdropAvailability.Available;
         session.Backdrop.Refresh();
@@ -235,6 +236,8 @@ public sealed class WindowBackdropTests
         Assert.True(session.Backdrop.IsActive);
         Assert.True(session.Switch.IsEnabled);
         Assert.True(session.Switch.IsChecked);
+        Assert.False(session.Reason.IsVisible);
+        Assert.Null(AutomationProperties.GetHelpText(session.Switch));
         Assert.Empty(settings.Writes);
     }
 
@@ -290,8 +293,11 @@ public sealed class WindowBackdropTests
         Assert.Equal("Frosted glass", AutomationProperties.GetName(session.Switch));
         if (availability == BackdropAvailability.EnergySaver && OperatingSystem.IsMacOS())
             reason = "Power Mode";
-        Assert.Contains(reason, ToolTip.GetTip(session.Switch)?.ToString() ?? "", StringComparison.OrdinalIgnoreCase);
-        Assert.True(ToolTip.GetShowOnDisabled(session.Switch));
+        // The reason is read where the switch is: on screen while it can come back, and for assistive technology.
+        Assert.Contains(reason, AutomationProperties.GetHelpText(session.Switch) ?? "", StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(availability != BackdropAvailability.Unsupported, session.Reason.IsVisible);
+        if (availability != BackdropAvailability.Unsupported)
+            Assert.Contains(reason, session.Reason.Text ?? "", StringComparison.OrdinalIgnoreCase);
         AssertOpaque(session);
         AssertBlurIsNotRequested(session);
     }
@@ -306,6 +312,7 @@ public sealed class WindowBackdropTests
         Assert.False(session.Backdrop.Preferred);
         Assert.Empty(settings.Writes);
         Assert.False(session.Switch.IsVisible);
+        Assert.False(session.Reason.IsVisible);
         AssertOpaque(session);
         AssertBlurIsNotRequested(session);
     }
@@ -385,14 +392,15 @@ public sealed class WindowBackdropTests
     {
         public Window Window { get; } = new() { Width = 320, Height = 240 };
         public ToggleButton Switch { get; } = new();
+        public TextBlock Reason { get; } = new();
         public WindowBackdrop Backdrop { get; }
 
         public BackdropWindow(IBackdropSettings? settings, IBackdropPolicy policy)
         {
             Window.Resources["BackdropTestSurface"] = new SolidColorBrush(Color.Parse("#141416"));
-            Window.Content = Switch;
+            Window.Content = new StackPanel { Children = { Switch, Reason } };
             Backdrop = WindowBackdrop.Attach(Window, "BackdropTestSurface", settings, policy);
-            Backdrop.BindSwitch(Switch);
+            Backdrop.BindSwitch(Switch, Reason);
             Window.Show();
             Dispatcher.UIThread.RunJobs();
         }
