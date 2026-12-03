@@ -32,7 +32,7 @@ nothing outside their own package.
 | | LarryPlayer | LarryZip |
 | --- | --- | --- |
 | Theme | Dark only, around a black video canvas | Follows the Windows light or dark setting, including live changes; the title bar follows |
-| Layout | Video above a control bar that never covers it; play is centered on the window | Toolbar, file list, status banner, extraction footer |
+| Layout | Brand row, then video above a control bar that never covers it; play is centered on the window | Brand row, toolbar, file list, status banner, extraction footer |
 | Small windows | Narrow below 600 px; mini player that stays on top | Compact below 640 px; minimum 480 × 380 |
 
 ## Color
@@ -71,8 +71,9 @@ on content 4.67 and 6.48. The primary button is 88 % opaque under the pointer.
   one, so file names in other scripts do not show missing glyphs; Microsoft YaHei UI comes first among
   the CJK fonts and also draws Japanese kana and kanji. Chinese names were checked on Windows.
 - Sizes: `CaptionFontSize` 12 for captions, times, column headers, keycaps and menu section titles;
-  `BodyFontSize` 14 for text, controls, menus and titles. Titles are SemiBold at the body size; the
-  size and position carry the hierarchy, not extra weight.
+  `BodyFontSize` 14 for text, controls, menus and titles; `BrandFontSize` 15 for the app name in the
+  brand row only. Titles are SemiBold at the body size; the size and position carry the hierarchy,
+  not extra weight.
 - Weights: Regular and SemiBold only. Sentence case; an ellipsis marks a command that asks for more
   input. Metadata stands in columns (LarryZip's footer parts are an em space apart), never joined
   by `·` or `•`.
@@ -90,18 +91,19 @@ on content 4.67 and 6.48. The primary button is 88 % opaque under the pointer.
   next buttons are round.
 - No lines between areas: chrome, content and banners meet flush and are told apart by their fill.
   Hairlines stay inside an area, such as under LarryZip's column header and between menu groups.
-- Straight on purpose: seams between flush full-width or full-height bands (title bar, toolbar,
-  control bar, banners, list area, playlist) and their T-junctions; the media picture, which is never
-  cropped; rows cut by a scroll edge; system-owned UI such as file pickers and native caption
-  buttons; and windows that are maximized or full screen, whose edges are the screen's.
+- Straight on purpose: seams between flush full-width or full-height bands (title bar, brand row,
+  toolbar, control bar, banners, list area, playlist) and their T-junctions; the media picture,
+  which is never cropped; rows cut by a scroll edge; system-owned UI such as file pickers and native
+  caption buttons; and windows that are maximized or full screen, whose edges are the screen's.
 - Window outline (`Appearance/WindowCorners.cs`; each window calls `WindowCorners.Attach` in its
   constructor). macOS rounds titled windows itself. On Windows 11 with a hardware graphics adapter
   the app requests rounded corners and Windows draws them with its shadow and native title bar.
   Elsewhere on Windows (Windows 10, software rendering) the app draws the frame: radius 8 with a
   `SeparatorBrush` hairline, and a 32 px title bar with the window icon, the title in
-  `CaptionFontSize` and 46 px minimize, maximize and close buttons with 1.5 px glyphs. Hover and
-  press fill a rounded shape inset 4 px, red for Close, while the whole button takes the pointer;
-  an inactive window dims its title and glyphs; F1 and dialogs show only Close. The window keeps
+  `CaptionFontSize` (a main window leaves both to its brand row; LarryPlayer shows the open file's
+  name there) and 46 px minimize, maximize and close buttons with 1.5 px glyphs. Hover and press
+  fill a rounded shape inset 4 px, red for Close, while the whole button takes the pointer; an
+  inactive window dims its title and glyphs; F1 and dialogs show only Close. The window keeps
   its native styles, and the title bar and buttons answer Windows' hit test as the caption and as
   minimize, maximize and close; in a restored window Close is handled by the app below the top
   resize rows, so its hover, press and click have no seam. Like a native window, it resizes from its
@@ -115,6 +117,16 @@ on content 4.67 and 6.48. The primary button is 88 % opaque under the pointer.
 - Icon buttons 32 px, small icon buttons 28 px, both with 20 px icons. Push and primary buttons 32 px
   high, at least 80 px wide, 16 px side padding. Text actions 28 px high. List rows 32 px, menu
   items 28 px, settings rows 32 px with a 38 × 22 switch.
+- Brand row, as in LarryTools: the main window's first line, under the title bar and never on the
+  line of the window buttons or traffic lights. It holds the app's own icon (`Image.brand`, 22 px,
+  the `.ico` the window uses) and its name (`TextBlock.brand`, `BrandFontSize` SemiBold) 8 px
+  apart, on `BrandRowHeight` 38 px of chrome, and nothing else; it moves the window, and a double
+  click maximizes or restores it. The window carries the `brandRow` class: a title bar the app
+  draws keeps its drag area and window buttons, and in LarryPlayer the open file's name alone, so
+  the app name is not shown twice; a native title bar (Windows 11, macOS) keeps the system's
+  window title, a platform difference. `Window.Title` and `Icon` still name the window to the
+  system. LarryPlayer's icon shares the outer glyph edge of its banners and control bar (22 px, 16
+  in narrow windows); LarryZip's lines up with its toolbar (16 px, 12 in compact windows).
 
 ## Icons
 
@@ -198,8 +210,8 @@ system compositor through Avalonia's window transparency: acrylic on Windows 11 
 later) and the behind-window effect view on macOS. There is no blur inside the app, no screen
 capture and no animation; dialogs stay opaque.
 
-- Chrome takes the frost, content does not: LarryPlayer's control bar and playlist and LarryZip's
-  toolbar and footer take `GlassBaseBrush`, the chrome colour at 82 % as in LarryTools. The video canvas,
+- Chrome takes the frost, content does not: the brand row, LarryPlayer's control bar and playlist and
+  LarryZip's toolbar and footer take `GlassBaseBrush`, the chrome colour at 82 % as in LarryTools. The video canvas,
   the file list, banners, cards, fields, menus, flyouts and tooltips keep their opaque surfaces, and
   every state keeps its usual token on top of the tint. Text on chrome is `TextPrimaryBrush` or
   `ChromeSecondaryBrush`, never `TextSecondaryBrush` or a status colour.
@@ -251,5 +263,6 @@ as glyphs.
 Small windows reduce spacing and hide secondary controls before anything else; every function stays
 reachable through a visible control or a shortcut, and Settings stays visible at every normal window
 size. LarryPlayer below 600 px uses 12 px edges and 28 px option buttons and hides the volume slider;
-the mini player hides Settings, speed, audio and subtitles, and playlist (their keys still work). LarryZip below 640 px hides the packed and
+the mini player hides the brand row, Settings, speed, audio and subtitles, and playlist (their keys
+still work), and full screen hides the brand row as well. LarryZip below 640 px hides the packed and
 modified columns, shortens the path and gives the overwrite option and the actions their own row.

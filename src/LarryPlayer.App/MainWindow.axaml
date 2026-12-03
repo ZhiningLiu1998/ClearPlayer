@@ -5,6 +5,7 @@
         x:Class="LarryPlayer.App.MainWindow"
         Title="LarryPlayer"
         Icon="/Assets/LarryPlayer.ico"
+        Classes="brandRow"
         Width="1024" Height="640"
         MinWidth="480" MinHeight="320"
         WindowStartupLocation="CenterScreen"
@@ -94,13 +95,22 @@
     <Style Selector="Grid#Root.narrow Border#MessageBar">
       <Setter Property="Padding" Value="16,6,10,6" />
     </Style>
-    <!-- The control bar and the playlist are one chrome around the video, parted from it by their fill alone.
-         Set by style, not locally, so the frosted and drop states below can replace them. -->
-    <Style Selector="Border#TransportBar, Border#PlaylistPanel">
+    <!-- The brand row, the control bar and the playlist are one chrome around the video, parted from it by their
+         fill alone. Set by style, not locally, so the frosted and drop states below can replace them. -->
+    <Style Selector="Border#BrandRow, Border#TransportBar, Border#PlaylistPanel">
       <Setter Property="Background" Value="{DynamicResource SurfaceBaseBrush}" />
     </Style>
-    <Style Selector=":is(Window).glass Border#TransportBar, :is(Window).glass Border#PlaylistPanel">
+    <Style Selector=":is(Window).glass Border#BrandRow, :is(Window).glass Border#TransportBar, :is(Window).glass Border#PlaylistPanel">
       <Setter Property="Background" Value="{DynamicResource GlassBaseBrush}" />
+    </Style>
+    <!-- The brand on a line of its own under the title bar; its icon shares the outer glyph edge of the message
+         bar and the control bar. -->
+    <Style Selector="Border#BrandRow">
+      <Setter Property="Height" Value="{StaticResource BrandRowHeight}" />
+      <Setter Property="Padding" Value="22,0,16,0" />
+    </Style>
+    <Style Selector="Grid#Root.narrow Border#BrandRow">
+      <Setter Property="Padding" Value="16,0,10,0" />
     </Style>
     <Style Selector="Border#PlaylistPanel.drop">
       <Setter Property="Background" Value="{DynamicResource SelectionBrush}" />
@@ -178,14 +188,25 @@
     <Style Selector="Grid#Root.narrow Slider#VolumeSlider, Grid#Root.fullscreen Button#SettingsButton">
       <Setter Property="IsVisible" Value="False" />
     </Style>
+    <!-- Full screen and the mini player give the brand row's height to the video. -->
+    <Style Selector="Grid#Root.fullscreen Border#BrandRow, Grid#Root.compact Border#BrandRow">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
     <!-- The mini player keeps playback, mute, mini player and full screen; B, V, L, G, F1, [ and ] still work. -->
     <Style Selector="Grid#Root.compact Slider#VolumeSlider, Grid#Root.compact Button#SpeedButton, Grid#Root.compact Button#TracksButton, Grid#Root.compact ToggleButton#PlaylistButton, Grid#Root.compact Button#SettingsButton, Grid#Root.compact Button#ShortcutsButton, Grid#Root.compact TextBlock#DropHint">
       <Setter Property="IsVisible" Value="False" />
     </Style>
   </Window.Styles>
 
-  <Grid x:Name="Root" RowDefinitions="Auto,*,Auto">
-    <Grid Grid.Row="1" ColumnDefinitions="*,Auto">
+  <Grid x:Name="Root" RowDefinitions="Auto,Auto,*,Auto">
+    <Border x:Name="BrandRow" PointerPressed="OnBrandPointerPressed">
+      <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+        <Image Classes="brand" Source="/Assets/LarryPlayer.ico" RenderOptions.BitmapInterpolationMode="HighQuality" />
+        <TextBlock Classes="brand" Text="LarryPlayer" />
+      </StackPanel>
+    </Border>
+
+    <Grid Grid.Row="2" ColumnDefinitions="*,Auto">
       <Panel x:Name="VideoArea" Background="{StaticResource SurfaceContentBrush}">
         <c:PlayerVideoView x:Name="VideoView" IsVisible="False" AutomationProperties.Name="Video" />
         <StackPanel x:Name="EmptyState" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="24">
@@ -242,7 +263,7 @@
       </Border>
     </Grid>
 
-    <Border x:Name="MessageBar" Grid.Row="0" IsVisible="False">
+    <Border x:Name="MessageBar" Grid.Row="1" IsVisible="False">
       <Grid ColumnDefinitions="Auto,*,Auto,Auto">
         <c:Icon x:Name="MessageIcon" Margin="0,0,10,0" VerticalAlignment="Center" />
         <TextBlock x:Name="MessageText" Grid.Column="1" TextWrapping="Wrap" VerticalAlignment="Center"
@@ -256,7 +277,7 @@
       </Grid>
     </Border>
 
-    <Border x:Name="TransportBar" Grid.Row="2">
+    <Border x:Name="TransportBar" Grid.Row="3">
       <Panel>
         <Grid x:Name="TransportControls" RowDefinitions="Auto,Auto">
           <Grid ColumnDefinitions="Auto,*,Auto">

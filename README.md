@@ -15,7 +15,7 @@ It plays local files. There are no accounts, telemetry or ads.
   `%LOCALAPPDATA%\LarryPlayer\history.json`.
 - Full screen, where the controls hide while a video plays and return when the pointer moves in the
   window, and a mini player that stays on top of other windows.
-- Frosted glass on Windows 11 with a hardware graphics adapter: the control bar and playlist can show
+- Frosted glass on Windows 11 with a hardware graphics adapter: the top row, control bar and playlist can show
   a blurred view of what is behind the window. It is on by default; turn it off in **Settings** (the
   gear in the control bar) or with G. The window stays opaque in full screen, in high contrast, with energy saver, in a
   remote session, when Windows transparency effects are off, and without a hardware graphics adapter.

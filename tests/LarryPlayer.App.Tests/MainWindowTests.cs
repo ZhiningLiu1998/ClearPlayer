@@ -67,6 +67,7 @@ public sealed class MainWindowTests
         Click(play);
         Assert.Equal(1, session.Engine.PlayCalls);
         Assert.True(session.Engine.Snapshot.IsPlaying);
+        AssertBrandRow(session.Window, shown: true, file: Path.GetFileName(path));
         SaveScreenshot(session.Window, "playback-controls");
     }
 
@@ -189,8 +190,11 @@ public sealed class MainWindowTests
 
         KeyTap(session.Window, PhysicalKey.F);
         Assert.Equal(WindowState.FullScreen, session.Window.WindowState);
+        AssertBrandRow(session.Window, shown: false, file: "keyboard.mp4");
+        SaveScreenshot(session.Window, "fullscreen");
         KeyTap(session.Window, PhysicalKey.Escape);
         Assert.Equal(WindowState.Normal, session.Window.WindowState);
+        AssertBrandRow(session.Window, shown: true, file: "keyboard.mp4");
     }
 
     [AvaloniaTheory]
@@ -640,8 +644,10 @@ public sealed class MainWindowTests
         using var session = new WindowSession();
         Click(Control<Button>(session.Window, "CompactButton"));
         Assert.True(session.Window.Topmost);
+        AssertBrandRow(session.Window, shown: false);
         Click(Control<Button>(session.Window, "CompactButton"));
         Assert.False(session.Window.Topmost);
+        AssertBrandRow(session.Window, shown: true);
     }
 
     [AvaloniaFact]
@@ -677,6 +683,61 @@ public sealed class MainWindowTests
         SaveScreenshot(session.Window, "minimum-window");
     }
 
+    // At the minimum size the brand row, an error bar and the control bar leave the video area the least room;
+    // the empty state's actions still sit inside it, clear of all three.
+    [AvaloniaTheory]
+    [InlineData(null, "empty")]
+    [InlineData("missing.mp4", "open-error")]
+    [InlineData("A deliberately long file name for checking a wrapped error 视频.mp4", "open-error-long")]
+    public void EmptyStateActionsFitTheVideoAreaAtMinimumWindowSize(string? missingFile, string state)
+    {
+        using var session = new WindowSession();
+        session.Window.Width = session.Window.MinWidth;
+        session.Window.Height = session.Window.MinHeight;
+        Flush();
+        if (missingFile is not null)
+        {
+            session.Window.OpenFiles([Path.Combine(session.Directory, missingFile)]);
+            Flush();
+            Assert.Empty(session.Engine.OpenedPaths);
+            AssertVisibleText(session.Window, $"Could not find \"{missingFile}\".");
+        }
+        AssertBrandRow(session.Window, shown: true);
+
+        var window = session.Window;
+        var video = WindowBounds(Control<Panel>(window, "VideoArea"), window);
+        var bands = new[] { "BrandRow", "MessageBar", "TransportBar" }
+            .Select(name => Control<Border>(window, name))
+            .Where(band => band.IsVisible)
+            .Select(band => (band.Name, Bounds: WindowBounds(band, window)))
+            .ToArray();
+        Assert.Equal(missingFile is not null, bands.Any(band => band.Name == "MessageBar"));
+        for (var first = 0; first < bands.Length; first++)
+        for (var second = first + 1; second < bands.Length; second++)
+        {
+            var overlap = bands[first].Bounds.Intersect(bands[second].Bounds);
+            Assert.False(overlap.Width > 0.5 && overlap.Height > 0.5,
+                $"{bands[first].Name} overlaps {bands[second].Name} ({state}).");
+        }
+        foreach (var name in new[] { "OpenButton", "DropHint", "ShortcutsButton" })
+        {
+            var control = Control<Avalonia.Controls.Control>(window, name);
+            var shown = control.IsVisible && control.GetVisualAncestors().All(ancestor => ancestor.IsVisible);
+            Assert.True(shown || name != "OpenButton", $"OpenButton is hidden ({state}).");
+            if (!shown)
+                continue;
+            var bounds = WindowBounds(control, window);
+            Assert.True(bounds.Width > 0 && bounds.Height > 0, $"{name} has no usable bounds ({state}).");
+            Assert.True(video.Contains(bounds), $"{name} leaves the video area ({state}).");
+            foreach (var band in bands)
+            {
+                var overlap = bounds.Intersect(band.Bounds);
+                Assert.False(overlap.Width > 0.5 && overlap.Height > 0.5, $"{name} overlaps {band.Name} ({state}).");
+            }
+        }
+        SaveScreenshot(window, "minimum-window-" + state);
+    }
+
     [AvaloniaTheory]
     [InlineData(480, 320, false, false)]
     [InlineData(480, 320, false, true)]
@@ -694,9 +755,8 @@ public sealed class MainWindowTests
     {
         // A recoverable restriction keeps the switch visible even without a native compositor.
         using var session = new WindowSession(new RestrictedBackdropPolicy());
-        session.Window.OpenFiles(
-            [session.CreateFile("A deliberately long movie title for checking playlist truncation 视频.mp4"),
-                session.CreateFile("second.mp4")]);
+        const string current = "A deliberately long movie title for checking playlist truncation 视频.mp4";
+        session.Window.OpenFiles([session.CreateFile(current), session.CreateFile("second.mp4")]);
         session.Engine.Update(session.Engine.Snapshot with { DurationMs = 13_000_000, PositionMs = 3_700_000 });
         Flush();
         if (compact)
@@ -727,6 +787,7 @@ public sealed class MainWindowTests
         var neighbours = visible.Where(item => item.Name is "PreviousButton" or "NextButton").ToArray();
         if (neighbours.Length == 2)
             Assert.InRange(Math.Abs(neighbours.Average(item => item.Bounds.Center.X) - playBounds.Center.X), 0, 1);
+        AssertBrandRow(session.Window, shown: !compact, file: current);
         SaveScreenshot(session.Window, $"layout-{width}-{height}-compact-{compact}-playlist-{playlist}");
     }
 
@@ -773,6 +834,67 @@ public sealed class MainWindowTests
         return visible;
     }
 
+    // The brand row is the window's first line, the app's icon and name above the video; full screen and the mini
+    // player give its height to the video. The icon shares the outer glyph edge of the control bar. `file` is the
+    // name of the open file, null while none is open.
+    private static void AssertBrandRow(MainWindow window, bool shown, string? file = null)
+    {
+        // LarryPlayer is dark only (App.axaml), so each of its screenshots shows the one theme it has.
+        Assert.Equal(Avalonia.Styling.ThemeVariant.Dark, window.ActualThemeVariant);
+        var row = Control<Border>(window, "BrandRow");
+        var message = Control<Border>(window, "MessageBar");
+        // Measured from the window's content, which an app-drawn title bar and frame inset.
+        var content = WindowBounds(Control<Grid>(window, "Root"), window);
+        Assert.Equal(shown, row.IsVisible);
+        var videoTop = WindowBounds(Control<Panel>(window, "VideoArea"), window).Top;
+        var expectedTop = message.IsVisible ? WindowBounds(message, window).Bottom
+            : shown ? WindowBounds(row, window).Bottom : content.Top;
+        Assert.InRange(videoTop, expectedTop - 0.5, expectedTop + 0.5);
+        // Window.Title names the file and the app to the system. An app-drawn title bar (Windows 10, software
+        // rendering, CLEAR_TEST_APP_FRAME=1) shows the open file's name alone, ending before the window buttons, and
+        // nothing while no file is open; the app name is the brand row's.
+        Assert.Equal(file is null ? "LarryPlayer" : $"{file} - LarryPlayer", window.Title);
+        var titleBar = window.GetVisualDescendants().OfType<Grid>().FirstOrDefault(grid => grid.Name == "PART_TitleBar");
+        if (titleBar is not null && window.WindowState != WindowState.FullScreen)
+        {
+            Assert.DoesNotContain(titleBar.GetVisualDescendants(), part => part is Image && part.IsEffectivelyVisible);
+            Assert.Contains(titleBar.GetVisualDescendants().OfType<Button>(),
+                button => AutomationProperties.GetAutomationId(button) == "WindowCloseButton" && button.IsEffectivelyVisible);
+            var texts = titleBar.GetVisualDescendants().OfType<TextBlock>().Where(text => text.IsEffectivelyVisible).ToArray();
+            if (file is null)
+                Assert.Empty(texts);
+            else
+            {
+                var title = Assert.Single(texts);
+                Assert.Equal(file, title.Text);
+                var titleBounds = WindowBounds(title, window);
+                var buttonsLeft = titleBar.GetVisualDescendants().OfType<Button>()
+                    .Where(button => button.IsEffectivelyVisible).Min(button => WindowBounds(button, window).Left);
+                Assert.True(titleBounds.Width > 0 && WindowBounds(titleBar, window).Contains(titleBounds),
+                    "The file name leaves the title bar.");
+                Assert.True(titleBounds.Right <= buttonsLeft + 0.5, "The file name runs into the window buttons.");
+            }
+        }
+        if (!shown)
+            return;
+        var bounds = WindowBounds(row, window);
+        if (titleBar is not null)
+            Assert.True(WindowBounds(titleBar, window).Bottom <= bounds.Top + 0.5, "The title bar overlaps the brand row.");
+        Assert.InRange(bounds.Top - content.Top, -0.5, 0.5);
+        Assert.InRange(bounds.Left - content.Left, -0.5, 0.5);
+        Assert.InRange(bounds.Width - content.Width, -0.5, 0.5);
+        var logo = Assert.Single(row.GetVisualDescendants().OfType<Image>());
+        var name = Assert.Single(row.GetVisualDescendants().OfType<TextBlock>());
+        Assert.Equal("LarryPlayer", name.Text);
+        Assert.True(logo.Source is { Size.Width: >= 22 }, "The brand icon did not load at its full size.");
+        var logoBounds = WindowBounds(logo, window);
+        Assert.True(bounds.Contains(logoBounds) && bounds.Contains(WindowBounds(name, window)),
+            "The brand icon or name leaves its row.");
+        var glyph = Control<Button>(window, "SettingsButton").GetVisualDescendants()
+            .OfType<LarryPlayer.App.Controls.Icon>().First();
+        Assert.InRange(logoBounds.Left - WindowBounds(glyph, window).Left, -0.5, 0.5);
+    }
+
     private static T Control<T>(MainWindow window, string name) where T : Avalonia.Controls.Control =>
         window.FindControl<T>(name) ?? throw new Xunit.Sdk.XunitException($"Missing control: {name}");
 
@@ -791,6 +913,8 @@ public sealed class MainWindowTests
         var origin = control.TranslatePoint(default, window);
         Assert.NotNull(origin);
         var point = origin.Value + new Vector(control.Bounds.Width / 2, control.Bounds.Height / 2);
+        // Refresh the pointer target when a previous click resized the window.
+        window.MouseMove(point);
         window.MouseDown(point, MouseButton.Left);
         window.MouseUp(point, MouseButton.Left);
         Flush();

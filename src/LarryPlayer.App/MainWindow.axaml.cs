@@ -71,6 +71,8 @@ public partial class MainWindow : Window
 
     private PlayerSnapshot _shown = new();
     private string? _loadedPath;
+    private Control? _frameTitleContent;
+    private TextBlock? _frameTitle;
     private Action? _messageAction;
     private int _updateQueued;
     private bool _syncing;
@@ -104,6 +106,15 @@ public partial class MainWindow : Window
         InitializeComponent();
         DarkTitleBar.Apply(this);
         WindowCorners.Attach(this);
+        // Runs after WindowCorners' own handler, so the icon it shows in an app-drawn title bar stays hidden.
+        TemplateApplied += (_, e) =>
+        {
+            _frameTitleContent = e.NameScope.Find<Control>("PART_TitleContent");
+            _frameTitle = e.NameScope.Find<TextBlock>("PART_Title");
+            if (e.NameScope.Find<Image>("PART_Icon") is { } icon)
+                icon.IsVisible = false;
+            ShowFrameTitle();
+        };
         Backdrop = WindowBackdrop.Attach(this, "SurfaceBaseBrush", backdropSettings, backdropPolicy);
         Backdrop.BindSwitch(FrostedGlassButton, FrostedGlassReason);
         FrostedGlassGroup.Bind(IsVisibleProperty, FrostedGlassButton.GetObservable(IsVisibleProperty));
@@ -595,6 +606,17 @@ public partial class MainWindow : Window
         TracksButton.IsEnabled = _loadedPath is not null;
         ClearPlaylistButton.IsEnabled = hasItems;
         Title = _loadedPath is null ? "LarryPlayer" : $"{Path.GetFileName(_loadedPath)} - LarryPlayer";
+        ShowFrameTitle();
+    }
+
+    // An app-drawn title bar shows the open file's name alone, as the system's shows the window title; the app name
+    // is the brand row's, and with no file open the bar shows nothing. Window.Title is unchanged.
+    private void ShowFrameTitle()
+    {
+        if (_frameTitleContent is null || _frameTitle is null)
+            return;
+        _frameTitle.Text = _loadedPath is null ? null : Path.GetFileName(_loadedPath);
+        _frameTitleContent.IsVisible = _loadedPath is not null;
     }
 
     private void RefreshPlaylist(int? select = null)
@@ -1081,6 +1103,17 @@ public partial class MainWindow : Window
     private void OnPlaylistClick(object? sender, RoutedEventArgs e) => SetPlaylistOpen(!_playlistOpen);
     private void OnCompactClick(object? sender, RoutedEventArgs e) => SetCompact(!_compact);
     private void OnFullscreenClick(object? sender, RoutedEventArgs e) => SetFullscreen(WindowState != WindowState.FullScreen);
+    // The brand row moves the window as its title bar does; a double click maximizes or restores it.
+    private void OnBrandPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+            return;
+        if (e.ClickCount == 2)
+            WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+        else
+            BeginMoveDrag(e);
+        e.Handled = true;
+    }
     private async void OnOpenClick(object? sender, RoutedEventArgs e) => await OpenWithPickerAsync();
     private async void OnAddFilesClick(object? sender, RoutedEventArgs e) => await AddWithPickerAsync();
     private async void OnShortcutsClick(object? sender, RoutedEventArgs e)
