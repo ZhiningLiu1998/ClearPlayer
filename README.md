@@ -47,13 +47,10 @@ It plays local files. There are no accounts, telemetry or ads.
 
 ## Download
 
-The latest release is v0.1.2 on the [Releases](https://github.com/ZhiningLiu1998/NoPlayer/releases)
-page. It was published before the rename: download `ClearPlayer-0.1.2-win-x64.zip`, extract it and run
-`ClearPlayer.exe`. .NET does not need to be installed. The package is not signed, so Windows SmartScreen
-may ask for confirmation.
-
-Packages named NoPlayer, from version 0.2.0, are built by the manually started Windows workflow
-(see [Testing](#testing)) and kept as workflow artifacts for 3 days; none has been released yet.
+Download `NoPlayer-<version>-win-x64.zip` from the
+[Releases](https://github.com/ZhiningLiu1998/NoPlayer/releases) page, extract it and run `NoPlayer.exe`.
+.NET does not need to be installed. The package is not signed, so Windows SmartScreen may ask for
+confirmation.
 
 Upgrading from LarryPlayer or ClearPlayer: while `%LOCALAPPDATA%\NoPlayer` has no `history.json` or
 `settings.json` yet, NoPlayer reads that file from `%LOCALAPPDATA%\LarryPlayer`, or from

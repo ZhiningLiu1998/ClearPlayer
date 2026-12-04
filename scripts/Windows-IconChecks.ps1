@@ -87,6 +87,8 @@ public static class NoIconValidation {
             if (!$selection.Current.IsSelected) {throw "The $style icon choice is not selected in the accessibility tree."}
             $nativePath=Join-Path $EvidenceDirectory "$key-native-icon.png"
             [IO.File]::WriteAllBytes($nativePath,$native.bytes)
+            # UI Automation and WM_GETICON update before the compositor presents the new swatch.
+            Start-Sleep -Milliseconds 200
             & $CaptureWindow ("icon-"+$key) | Out-Null
             $rows.Add([pscustomobject][ordered]@{style=$key;savedStyle=$savedStyle;nativeIconSha256=$native.sha256;nativeImage=$nativePath})
         }
