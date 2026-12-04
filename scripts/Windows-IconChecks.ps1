@@ -88,7 +88,7 @@ public static class NoIconValidation {
             $nativePath=Join-Path $EvidenceDirectory "$key-native-icon.png"
             [IO.File]::WriteAllBytes($nativePath,$native.bytes)
             & $CaptureWindow ("icon-"+$key) | Out-Null
-            $rows.Add([ordered]@{style=$key;savedStyle=$savedStyle;nativeIconSha256=$native.sha256;nativeImage=$nativePath})
+            $rows.Add([pscustomobject][ordered]@{style=$key;savedStyle=$savedStyle;nativeIconSha256=$native.sha256;nativeImage=$nativePath})
         }
     } | Out-Null
     if (@($rows | Select-Object -ExpandProperty nativeIconSha256 -Unique).Count -ne 3) {
