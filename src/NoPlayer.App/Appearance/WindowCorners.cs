@@ -139,6 +139,8 @@ public static class WindowCorners
 
     private sealed class Outline(Window window)
     {
+        private Image? _icon;
+
         public WindowCornerMode Mode { get; private set; }
 
         /// <summary>The app frame's border, whose hairline is the visible edge.</summary>
@@ -173,12 +175,14 @@ public static class WindowCorners
                 Root = e.NameScope.Find<Panel>("PART_Root");
                 TitleBar = e.NameScope.Find<Control>("PART_TitleBar");
                 e.NameScope.Find<CaptionButtons>("PART_CaptionButtons")?.Attach(window);
-                if (e.NameScope.Find<Image>("PART_Icon") is { } icon)
-                {
-                    icon.Source = window.Icon is { } windowIcon ? ToBitmap(windowIcon) : null;
-                    icon.IsVisible = icon.Source is not null;
-                }
+                _icon = e.NameScope.Find<Image>("PART_Icon");
+                ShowIcon();
+                if (_icon is not null)
+                    _icon.IsVisible = _icon.Source is not null;
             };
+            // On a screen with another scaling the icon takes the frame for it; whether it shows stays as it is, so an
+            // icon a window hides stays hidden.
+            window.ScalingChanged += (_, _) => ShowIcon();
             // Avalonia greys the system menu's Close for windows without system chrome, which also blocks Alt+F4.
             window.Opened += (_, _) =>
             {
@@ -194,7 +198,17 @@ public static class WindowCorners
             Mode = WindowCornerMode.AppFrame;
         }
 
-        // The title bar shows the window icon when the platform can hand it over as an image; otherwise none.
+        // The title bar shows the app icon's frame for its size at the window's scaling; another icon, as the platform
+        // hands it over, or none when it cannot.
+        private void ShowIcon()
+        {
+            if (_icon is { } icon)
+                icon.Source = window.Icon is { } windowIcon
+                    ? AppIconAssets.GetBitmap(windowIcon, AppIconAssets.Pixels(icon.Width, window.RenderScaling))
+                      ?? ToBitmap(windowIcon)
+                    : null;
+        }
+
         private static Bitmap? ToBitmap(WindowIcon windowIcon)
         {
             try

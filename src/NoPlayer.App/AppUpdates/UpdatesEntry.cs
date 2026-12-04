@@ -50,8 +50,8 @@ public sealed class UpdatesEntry : IDisposable
         Refresh();
     }
 
-    /// <summary>The icon the window shows beside the app's name, read each time it opens.</summary>
-    public Func<IImage?>? AppIcon { get; init; }
+    /// <summary>The icon the window shows beside the app's name, for the window's scaling.</summary>
+    public Func<double, IImage?>? AppIcon { get; init; }
 
     /// <summary>App-specific setup before the window is shown, such as its title bar theme.</summary>
     public Action<Window>? PrepareWindow { get; init; }
@@ -79,7 +79,7 @@ public sealed class UpdatesEntry : IDisposable
     {
         if (_disposed || _window is not null)
             return;
-        var window = new UpdatesWindow(_updates, _appName, AppIcon?.Invoke())
+        var window = new UpdatesWindow(_updates, _appName, AppIcon)
         {
             Icon = _owner.Icon,
             FocusVisible = keyboard,

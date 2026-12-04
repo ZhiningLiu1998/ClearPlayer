@@ -1,6 +1,10 @@
+using System.Buffers.Binary;
 using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
@@ -182,7 +186,9 @@ public sealed class AppIconSettingsFile : IAppIconSettings
 public sealed class AppIconAssets
 {
     private static readonly ConcurrentDictionary<Uri, WindowIcon> s_windowIcons = new();
-    private static readonly ConcurrentDictionary<Uri, Bitmap> s_bitmaps = new();
+    private static readonly ConditionalWeakTable<WindowIcon, Uri> s_windowIconFiles = new();
+    private static readonly ConcurrentDictionary<Uri, byte[]> s_files = new();
+    private static readonly ConcurrentDictionary<(Uri, int), Bitmap> s_bitmaps = new();
     private readonly string _assemblyName;
     private readonly string _appKey;
 
@@ -201,13 +207,83 @@ public sealed class AppIconAssets
     public WindowIcon GetWindowIcon(AppIconStyle style) => s_windowIcons.GetOrAdd(GetUri(style), uri =>
     {
         using var stream = AssetLoader.Open(uri);
-        return new WindowIcon(stream);
+        var icon = new WindowIcon(stream);
+        s_windowIconFiles.AddOrUpdate(icon, uri);
+        return icon;
     });
 
-    /// <summary>The icon's largest frame, for images that scale it down with high quality, such as the brand row.</summary>
-    public Bitmap GetBitmap(AppIconStyle style) => s_bitmaps.GetOrAdd(GetUri(style), uri =>
+    /// <summary>
+    /// The frame for an image <paramref name="size"/> wide at <paramref name="scaling"/>: the smallest frame at least
+    /// as wide as the image is on the screen, drawn for that size, or the largest when none is. Images such as the brand
+    /// row show it as it is instead of scaling the 256 frame down. Each frame is read once.
+    /// </summary>
+    public Bitmap GetBitmap(AppIconStyle style, double size, double scaling) => GetBitmap(GetUri(style), Pixels(size, scaling));
+
+    /// <summary>
+    /// The frame for <paramref name="pixels"/> of a window icon <see cref="GetWindowIcon"/> made, chosen as for the
+    /// style; null for any other icon.
+    /// </summary>
+    public static Bitmap? GetBitmap(WindowIcon icon, int pixels) =>
+        s_windowIconFiles.TryGetValue(icon, out var uri) ? GetBitmap(uri, pixels) : null;
+
+    private static Bitmap GetBitmap(Uri uri, int pixels)
     {
-        using var stream = AssetLoader.Open(uri);
-        return new Bitmap(stream);
-    });
+        var file = s_files.GetOrAdd(uri, key =>
+        {
+            using var stream = AssetLoader.Open(key);
+            using var memory = new MemoryStream();
+            stream.CopyTo(memory);
+            return memory.ToArray();
+        });
+        var frame = Frame(file, pixels);
+        return s_bitmaps.GetOrAdd((uri, frame.Width), _ => Decode(file, frame));
+    }
+
+    /// <summary>The device pixels of an image <paramref name="size"/> wide at <paramref name="scaling"/>.</summary>
+    public static int Pixels(double size, double scaling) =>
+        double.IsFinite(size) && size > 0 ? (int)Math.Ceiling(size * scaling - 0.01) : int.MaxValue;
+
+    // The entry of the ICO's directory for `pixels`; each gives the frame's width (0 for 256), length and offset.
+    private static (int Width, int Length, int Offset) Frame(byte[] file, int pixels)
+    {
+        (int Width, int Length, int Offset)? best = null;
+        var count = BinaryPrimitives.ReadUInt16LittleEndian(file.AsSpan(4));
+        for (var i = 0; i < count; i++)
+        {
+            var entry = file.AsSpan(6 + 16 * i);
+            var frame = (Width: entry[0] == 0 ? 256 : entry[0], Length: BinaryPrimitives.ReadInt32LittleEndian(entry[8..]),
+                Offset: BinaryPrimitives.ReadInt32LittleEndian(entry[12..]));
+            if (best is not { } chosen || (chosen.Width < pixels ? frame.Width > chosen.Width
+                    : frame.Width >= pixels && frame.Width < chosen.Width))
+                best = frame;
+        }
+        return best ?? throw new InvalidDataException("The icon has no frames.");
+    }
+
+    // A PNG frame decodes as it is. A BMP frame, as the icons are generated, is a BITMAPINFOHEADER and 32-bit BGRA rows
+    // with straight alpha, bottom row first; the AND mask after them adds nothing to the alpha.
+    private static Bitmap Decode(byte[] file, (int Width, int Length, int Offset) frame)
+    {
+        var data = file.AsSpan(frame.Offset, frame.Length);
+        if (data is [0x89, 0x50, 0x4E, 0x47, ..])
+        {
+            using var png = new MemoryStream(file, frame.Offset, frame.Length);
+            return new Bitmap(png);
+        }
+        var header = BinaryPrimitives.ReadInt32LittleEndian(data);
+        var width = BinaryPrimitives.ReadInt32LittleEndian(data[4..]);
+        var height = BinaryPrimitives.ReadInt32LittleEndian(data[8..]) / 2;
+        if (BinaryPrimitives.ReadUInt16LittleEndian(data[14..]) != 32)
+        {
+            using var ico = new MemoryStream(file);
+            return new Bitmap(ico);
+        }
+        var bitmap = new WriteableBitmap(new PixelSize(width, height), new Vector(96, 96), PixelFormat.Bgra8888,
+            AlphaFormat.Unpremul);
+        using var buffer = bitmap.Lock();
+        for (var y = 0; y < height; y++)
+            Marshal.Copy(file, frame.Offset + header + (height - 1 - y) * width * 4, buffer.Address + y * buffer.RowBytes,
+                width * 4);
+        return bitmap;
+    }
 }

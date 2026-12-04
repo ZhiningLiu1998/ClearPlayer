@@ -4,9 +4,9 @@ NoPlayer and NoZip share one visual standard. Its values live in
 `src/<App>.App/Styles/NoFoundation.axaml`, which is identical in both repositories; this file
 explains them. Each app keeps its own layout and the components only it has.
 
-The standard uses the NoTools design language (`design/apple/spec.md`, Windows values): one
-low-saturation graphite accent, muted status colours, glass in the chrome only, and every general
-preference in one Settings flyout. The values are copied, not shared at run time; the apps depend on
+The standard uses the NoTools design language (`design/apple/spec.md`, Windows values): one accent,
+each app's own from the hue of its logo, muted status colours, glass in the chrome only, and every
+general preference in one Settings flyout. The values are copied, not shared at run time; the apps depend on
 nothing outside their own package.
 
 ## Using it
@@ -20,6 +20,8 @@ nothing outside their own package.
   resolves for that theme, as the shared menu aliases and NoPlayer's slider aliases do. Sizes,
   radii, geometry, the fixed accent brushes, `FocusRing` and app-only fixed brushes can use
   `StaticResource`.
+- The accent is the one theme value the apps do not share: each keeps its colours in
+  `src/<App>.App/Styles/NoBrand.axaml`, which `NoFoundation.axaml` includes and reads (see "Color").
 - Values only one app needs stay in that app, named for their role (for example NoPlayer's
   `SurfaceContentBrush`, NoZip's `FieldBrush`, `DropZoneBrush`, `ScrimBrush`).
 - The glass window backdrop is `src/<App>.App/Appearance/WindowBackdrop.cs` (namespace
@@ -53,17 +55,21 @@ nothing outside their own package.
 | `FillHoverBrush` | `#0F1C1C1E` | `#0FF2F2F7` | Hover, 6 % of the text colour |
 | `FillPressedBrush` | `#E2E2E2` | `#3C3C3C` | Pressed |
 | `FillSelectedBrush` | `#141C1C1E` | `#1AF2F2F7` | Toggled icon buttons, keycaps |
-| `SelectionBrush` | `#BCC3CA` | `#485056` | Selected rows, drop target (the accent mixed into the base) |
-| `AccentBrush` | `#4A6076` | `#9AB0C4` | The one accent: primary button, switches that are on, slider and progress fills, focus ring, text actions, checkmarks, toggled glyphs, folders, the current item |
+| `SelectionBrush` | NoPlayer `#C4BED4`, NoZip `#CFBEA5` | NoPlayer `#504C60`, NoZip `#5B4C3B` | Selected rows, drop target (the accent mixed into the base, 32 % and 34 %) |
+| `AccentBrush` | NoPlayer `#615193`, NoZip `#845002` | NoPlayer `#B0A4DF`, NoZip `#D2A473` | The one accent: primary button, switches that are on, slider and progress fills, focus ring, text actions, checkmarks, toggled glyphs, folders, the current item |
 | `OnAccentBrush` | `#FFFFFF` | `#141414` | Text and thumbs on the accent |
 | `DangerBrush` | `#A14A46` | `#D98A86` | Error glyphs and messages |
 | `SuccessBrush` | `#3F7A5A` | `#7FB08F` | Success glyph |
 | `TrackBrush`, `ThumbBrush` | `#C6C6C6`, `#FFFFFF` | `#4E4E4E`, `#E6E6E6` | Slider, progress and switch tracks; slider and switch thumbs |
 
 Color marks state, errors and the one primary action of a view; everything else is neutral. Status
-colours are glyphs and short text on opaque surfaces, never backgrounds. Contrast, as in NoTools: text on
-the selection 9.56 light and 7.36 dark; the accent with its foreground 6.51 and 8.23; secondary text
-on content 4.67 and 6.48. The primary button is 88 % opaque under the pointer.
+colours are glyphs and short text on opaque surfaces, never backgrounds. The accent takes the hue of the
+app's logo, NoPlayer's violet and NoZip's amber, at the OKLCH lightness of the graphite accent it
+replaced (`#4A6076` / `#9AB0C4`, L 0.48 and 0.75; chroma 0.105 and 0.085), so the apps differ only in
+hue and every contrast stays as it was. Contrast, as in NoTools: text on the selection 9.45 light and
+7.40 dark in NoPlayer, 9.37 and 7.40 in NoZip; the accent with its foreground 6.76 and 8.09 in NoPlayer,
+6.71 and 8.16 in NoZip; secondary text on content 4.67 and 6.48. The primary button is 88 % opaque under
+the pointer.
 
 ## Type
 
@@ -124,7 +130,7 @@ on content 4.67 and 6.48. The primary button is 88 % opaque under the pointer.
   and its 30 px reading; the icon row under Advanced is 48.
 - Brand row, as in NoTools: the main window's first line, under the title bar and never on the
   line of the window buttons or traffic lights. It holds the app's own icon (`Image.brand`, 22 px,
-  the 256 frame of the `.ico` the window uses, scaled down) and its name (`TextBlock.brand`, `BrandFontSize` SemiBold) 8 px
+  the frame of the window's `.ico` drawn for that size at the window's scaling) and its name (`TextBlock.brand`, `BrandFontSize` SemiBold) 8 px
   apart, on `BrandRowHeight` 38 px of chrome, and nothing else; it moves the window, and a double
   click maximizes or restores it. The window carries the `brandRow` class: a title bar the app
   draws keeps its drag area and window buttons, and in NoPlayer the open file's name alone, so
@@ -137,9 +143,15 @@ on content 4.67 and 6.48. The primary button is 88 % opaque under the pointer.
 
 Each app has three icons, chosen in Settings: Simple (the default), Dot and Pixel. They change only the
 icon; the interface keeps the simple design. Each is one ICO in `Assets/AppIcons/<app>-<style>.ico`
-(`simple`, `dot`, `pixel`) with frames 16, 20, 24, 32, 40, 48, 64 and 256, generated from the shared
-brand SVGs and never drawn at run time. The window takes the ICO, so Windows picks the frame for the
-title bar, Alt+Tab and the taskbar; the brand row and the swatches scale the 256 frame down. A choice
+(`simple`, `dot`, `pixel`) with frames 16, 20, 22, 24, 28, 32, 33, 40, 44, 48, 64 and 256, generated
+by `Assets/AppIcons/render.js` from the brand SVGs beside it and never drawn at run time. Up to 48 px
+each frame is fitted to its pixel grid, and Simple is drawn from `<app>-simple-small.svg`, the same
+tile and glyph without blur, shadow and highlight; dots closer than 2 px join into lines. The window
+takes the ICO, so Windows picks the frame for the title bar, Alt+Tab and the taskbar. The brand row
+(22: 22, 28, 33 and 44 px at 100 to 200 %), the swatches (32: 32, 40, 48, 64), the update window's 40 px
+icon and an app-drawn title bar's 16 px icon show the frame drawn for their size at the window's
+scaling (`AppIconAssets.GetBitmap`), again when the window moves to a screen with another scaling,
+instead of scaling the 256 frame down. A choice
 applies at once to the window, the taskbar and the brand row, and dialogs opened afterwards. The
 executable keeps the Simple icon, so Explorer and pinned shortcuts show Simple whatever is chosen.
 
@@ -314,15 +326,16 @@ capture and no animation; dialogs stay opaque.
 | Key | Light | Dark |
 | --- | --- | --- |
 | `GlassBaseBrush` | `#B3E8E8EA` (70 %, strength 100) | `#B3171717` (70 %) |
-| `GlassAccentBrush` | `#4A6076`, deepened on glass | `#9AB0C4`, deepened on glass |
+| `GlassAccentBrush` | `AccentBrush`, deepened on glass | `AccentBrush`, deepened on glass |
 | `GlassRimBrush` | `#B3FFFFFF` to `#26FFFFFF`, top to bottom | `#2EFFFFFF` to `#0DFFFFFF` |
 | `SegmentSelectedBrush` | `#FFFFFF` | `#48484A` |
 
 In the worst case (a white backdrop behind a dark window, a black one behind a light window, alpha
 compositing in sRGB) text on the tint keeps 9.17 light and 9.15 dark at strength 60 and 6.67 and 5.90 at
 100. `ChromeSecondaryBrush` keeps 4.75 and 4.62 at 60 and is deepened to `#38383B` and `#D7D7DC` at 100
-(4.58 and 4.59). The accent glyph of a toggled button keeps 3.04 and 3.43 at 60 and is deepened to
-`#3C4C5C` and `#B9C7D6` at 100 (3.03 and 3.05). `TextSecondaryBrush` would fall to 2.82 and 3.97 at 60,
+(4.58 and 4.59). The accent glyph of a toggled button keeps 3.16 and 3.37 at 60 in NoPlayer (3.13 and
+3.40 in NoZip) and is deepened at 100 to `#4C4170` and `#C7BFE7` (3.14 and 3.01; NoZip `#65400A` and
+`#DDBFA1`, 3.14 and 3.01). `TextSecondaryBrush` would fall to 2.82 and 3.97 at 60,
 which is why chrome uses its own secondary tone. Accent text on a light tint over black stays below
 4.5:1, so light glass chrome carries accent only as glyphs.
 

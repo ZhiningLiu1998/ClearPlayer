@@ -1,10 +1,14 @@
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Media.Imaging;
 using Avalonia.Threading;
+using No.Appearance;
+using No.Appearance.Tests;
 using Xunit;
 
 namespace No.AppUpdates.Tests;
@@ -180,6 +184,32 @@ public sealed class UpdatesWindowTests
     {
         button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Flush();
+    }
+
+    // The app's icon shows its frame for 40 px at the window's own scaling, and again on a screen with another one.
+    [AvaloniaFact]
+    public void TheAppIconTakesTheFrameForEachScaling()
+    {
+        var app = typeof(UpdatesWindow).Assembly.GetName().Name!;
+        var assets = new AppIconAssets(app, app.ToLowerInvariant());
+        var window = new UpdatesWindow(null, "No app",
+            scaling => assets.GetBitmap(AppIconStyle.Simple, UpdatesWindow.AppIconSize, scaling));
+        window.Show();
+        Flush();
+        try
+        {
+            var image = window.FindControl<Image>("AppIconImage")!;
+            Assert.True(image.IsVisible);
+            Assert.Equal(new PixelSize(40, 40), Assert.IsAssignableFrom<Bitmap>(image.Source).PixelSize);
+            ScreenScaling.Set(window, 1.5);
+            Flush();
+            Assert.Equal(new PixelSize(64, 64), Assert.IsAssignableFrom<Bitmap>(image.Source).PixelSize);
+        }
+        finally
+        {
+            window.Close();
+            Flush();
+        }
     }
 
     private static void Flush() { Dispatcher.UIThread.RunJobs(); AvaloniaHeadlessPlatform.ForceRenderTimerTick(); }

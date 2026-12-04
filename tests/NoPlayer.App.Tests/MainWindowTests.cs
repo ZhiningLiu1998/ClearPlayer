@@ -8,6 +8,7 @@ using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
+using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using No.Appearance;
@@ -674,7 +675,8 @@ public sealed partial class MainWindowTests
             Assert.Equal(new Size(40, 40), swatch.Bounds.Size);
             var image = Assert.IsType<Image>(swatch.Content);
             Assert.Equal(new Size(32, 32), image.Bounds.Size);
-            Assert.True(image.Source is { Size.Width: >= 64 }, $"{swatch.Name} shows no icon of at least 64 px.");
+            // The frame drawn for 32 px at the tests' 100 %, not the largest scaled down.
+            Assert.True(image.Source is Bitmap { PixelSize.Width: 32 }, $"{swatch.Name} does not show its 32 px frame.");
         }
         // The swatches end inside the panel, beside their label.
         var panel = Control<StackPanel>(window, "SettingsPanel");
@@ -890,6 +892,33 @@ public sealed partial class MainWindowTests
         Flush();
     }
 
+    // On a screen with another scaling the brand row and the swatches take the frames drawn for it, and the icon of a
+    // drawn title bar, which the brand row replaces, stays hidden.
+    [AvaloniaFact]
+    public void TheBrandRowAndTheSwatchesTakeTheFramesForANewScaling()
+    {
+        var force = WindowCorners.ForceAppFrame;
+        WindowCorners.ForceAppFrame = true;
+        try
+        {
+            using var session = new WindowSession(iconSettings: new MemoryIconSettings());
+            var window = session.Window;
+            OpenSettings(window);
+            Click(Control<ToggleButton>(window, "AdvancedButton"));
+            No.Appearance.Tests.ScreenScaling.Set(window, 1.5);
+            Flush();
+            Assert.True(Control<Image>(window, "BrandIcon").Source is Bitmap { PixelSize.Width: 33 }, "The brand icon is not its 33 px frame.");
+            foreach (var swatch in IconSwatches(window))
+                Assert.True(Assert.IsType<Image>(swatch.Content).Source is Bitmap { PixelSize.Width: 48 }, $"{swatch.Name} is not its 48 px frame.");
+            var titleIcon = Assert.Single(window.GetVisualDescendants().OfType<Image>(), image => image.Name == "PART_Icon");
+            Assert.False(titleIcon.IsVisible);
+        }
+        finally
+        {
+            WindowCorners.ForceAppFrame = force;
+        }
+    }
+
     // Each icon is one ICO with every frame Windows asks for, 256 last as PNG, generated from the shared SVGs.
     [AvaloniaFact]
     public void EachIconStyleHasTheWindowsFramesAndA256Frame()
@@ -905,9 +934,10 @@ public sealed partial class MainWindowTests
             Assert.Equal(1, BitConverter.ToUInt16(bytes, 2));
             var count = BitConverter.ToUInt16(bytes, 4);
             var sizes = Enumerable.Range(0, count).Select(i => bytes[6 + 16 * i] == 0 ? 256 : bytes[6 + 16 * i]).ToArray();
-            Assert.Equal([16, 20, 24, 32, 40, 48, 64, 256], sizes.Order());
-            // The brand row and the swatches decode the largest frame and scale it down.
-            Assert.Equal(new PixelSize(256, 256), AppIcons.Assets.GetBitmap(style).PixelSize);
+            Assert.Equal([16, 20, 22, 24, 28, 32, 33, 40, 44, 48, 64, 256], sizes.Order());
+            // Images take the frame drawn for their size on the screen: the brand row at 125 %, and past 64 px the 256.
+            Assert.Equal(new PixelSize(28, 28), AppIcons.Assets.GetBitmap(style, 22, 1.25).PixelSize);
+            Assert.Equal(new PixelSize(256, 256), AppIcons.Assets.GetBitmap(style, 40, 2).PixelSize);
             Assert.NotNull(AppIcons.Assets.GetWindowIcon(style));
         }
     }
@@ -1160,7 +1190,7 @@ public sealed partial class MainWindowTests
         var logo = Assert.Single(row.GetVisualDescendants().OfType<Image>());
         var name = Assert.Single(row.GetVisualDescendants().OfType<TextBlock>());
         Assert.Equal("NoPlayer", name.Text);
-        Assert.True(logo.Source is { Size.Width: >= 22 }, "The brand icon did not load at its full size.");
+        Assert.True(logo.Source is Bitmap { PixelSize.Width: 22 }, "The brand icon is not its 22 px frame.");
         var logoBounds = WindowBounds(logo, window);
         Assert.True(bounds.Contains(logoBounds) && bounds.Contains(WindowBounds(name, window)),
             "The brand icon or name leaves its row.");
@@ -1186,7 +1216,7 @@ public sealed partial class MainWindowTests
     private static void AssertIconShown(MainWindow window, AppIconStyle style)
     {
         Assert.Same(AppIcons.Assets.GetWindowIcon(style), window.Icon);
-        Assert.Same(AppIcons.Assets.GetBitmap(style), Control<Image>(window, "BrandIcon").Source);
+        Assert.Same(AppIcons.Assets.GetBitmap(style, 22, window.RenderScaling), Control<Image>(window, "BrandIcon").Source);
         var swatches = IconSwatches(window);
         var chosen = AppIconStyles.All.ToList().IndexOf(style);
         for (var i = 0; i < swatches.Length; i++)

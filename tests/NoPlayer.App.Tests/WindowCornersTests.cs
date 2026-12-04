@@ -248,6 +248,24 @@ public sealed class WindowCornersTests
 
     }
 
+    // The drawn title bar shows the window icon's frame for its 16 px at the window's scaling, and again on a screen
+    // with another scaling; the app's own icons, whichever app runs these tests.
+    [AvaloniaFact]
+    public void TheTitleBarIconTakesTheFrameForEachScaling()
+    {
+        var app = typeof(WindowCorners).Assembly.GetName().Name!;
+        using var session = new FrameSession(icon: new AppIconAssets(app, app.ToLowerInvariant()).GetWindowIcon(AppIconStyle.Simple));
+        var icon = Part<Image>(session.Window, "PART_Icon");
+        Assert.True(icon.IsVisible);
+        foreach (var (scaling, pixels) in new[] { (1.0, 16), (1.5, 24), (1.75, 28), (2.0, 32), (1.0, 16) })
+        {
+            ScreenScaling.Set(session.Window, scaling);
+            Flush();
+            Assert.Equal(new PixelSize(pixels, pixels), Assert.IsAssignableFrom<Bitmap>(icon.Source).PixelSize);
+        }
+        Assert.True(icon.IsVisible);
+    }
+
     private static T Part<T>(Window window, string name) where T : Control =>
         Assert.Single(window.GetVisualDescendants().OfType<T>(), control => control.Name == name);
 
@@ -274,7 +292,7 @@ public sealed class WindowCornersTests
 
         public Window Window { get; }
 
-        public FrameSession(bool dialog = false)
+        public FrameSession(bool dialog = false, WindowIcon? icon = null)
         {
             WindowCorners.ForceAppFrame = true;
             try
@@ -282,6 +300,7 @@ public sealed class WindowCornersTests
                 Window = new Window
                 {
                     Title = "Frame test",
+                    Icon = icon,
                     Width = 480,
                     Height = 380,
                     CanResize = !dialog,

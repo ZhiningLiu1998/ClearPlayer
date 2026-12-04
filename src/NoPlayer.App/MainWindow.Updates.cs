@@ -21,7 +21,7 @@ public partial class MainWindow
         _updatesEntry = new UpdatesEntry(this, updates, "NoPlayer", UpdatesButton, UpdatesStatus, UpdatesBadge,
             SettingsButton, SettingsBadge)
         {
-            AppIcon = () => AppIcons.Assets.GetBitmap(IconStyle),
+            AppIcon = scaling => AppIcons.Assets.GetBitmap(IconStyle, UpdatesWindow.AppIconSize, scaling),
             PrepareWindow = DarkTitleBar.Apply
         };
         UpdatesButton.Click += OnUpdatesClick;

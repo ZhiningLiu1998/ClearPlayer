@@ -856,6 +856,24 @@ public partial class MainWindow : Window
     // In the order of AppIconStyles.All.
     private RadioButton[] IconChoiceButtons => [IconSimpleChoice, IconDotChoice, IconPixelChoice];
 
+    // The brand row and, once Advanced has been expanded, the swatches show each style's frame for their size at the
+    // window's scaling, not the largest frame scaled down.
+    private void ShowIconImages()
+    {
+        BrandIcon.Source = AppIcons.Assets.GetBitmap(IconStyle, BrandIcon.Width, RenderScaling);
+        if (IconSimpleChoice.Content is Image { Source: not null })
+            ShowSwatchImages();
+    }
+
+    private void ShowSwatchImages()
+    {
+        for (var i = 0; i < AppIconStyles.All.Count; i++)
+        {
+            var image = (Image)IconChoiceButtons[i].Content!;
+            image.Source = AppIcons.Assets.GetBitmap(AppIconStyles.All[i], image.Width, RenderScaling);
+        }
+    }
+
     // Settings opens with Advanced collapsed; its swatches load their images the first time it expands.
     private void BindIconChoices()
     {
@@ -866,9 +884,10 @@ public partial class MainWindow : Window
             AdvancedRows.IsVisible = expanded;
             if (!expanded || IconSimpleChoice.Content is Image { Source: not null })
                 return;
-            for (var i = 0; i < AppIconStyles.All.Count; i++)
-                ((Image)IconChoiceButtons[i].Content!).Source = AppIcons.Assets.GetBitmap(AppIconStyles.All[i]);
+            ShowSwatchImages();
         };
+        // A screen with another scaling shows the icons again, from its own frames.
+        ScalingChanged += (_, _) => ShowIconImages();
         for (var i = 0; i < AppIconStyles.All.Count; i++)
         {
             var choice = IconChoiceButtons[i];
@@ -902,7 +921,7 @@ public partial class MainWindow : Window
     private void ShowIconStyle()
     {
         Icon = AppIcons.Assets.GetWindowIcon(IconStyle);
-        BrandIcon.Source = AppIcons.Assets.GetBitmap(IconStyle);
+        ShowIconImages();
         var choices = IconChoiceButtons;
         for (var i = 0; i < choices.Length; i++)
         {

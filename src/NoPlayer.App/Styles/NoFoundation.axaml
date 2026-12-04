@@ -6,6 +6,10 @@
        loads FluentTheme. Theme brushes are read with DynamicResource so live theme changes apply. -->
   <Styles.Resources>
     <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <!-- The app's accent, from its logo: the one theme file the two apps do not share. -->
+        <ResourceInclude Source="/Styles/NoBrand.axaml" />
+      </ResourceDictionary.MergedDictionaries>
       <ResourceDictionary.ThemeDictionaries>
         <ResourceDictionary x:Key="Light">
           <SolidColorBrush x:Key="SurfaceBaseBrush" Color="#E8E8EA" />
@@ -20,8 +24,8 @@
           <SolidColorBrush x:Key="FillHoverBrush" Color="#0F1C1C1E" />
           <SolidColorBrush x:Key="FillPressedBrush" Color="#E2E2E2" />
           <SolidColorBrush x:Key="FillSelectedBrush" Color="#141C1C1E" />
-          <SolidColorBrush x:Key="SelectionBrush" Color="#BCC3CA" />
-          <SolidColorBrush x:Key="AccentBrush" Color="#4A6076" />
+          <SolidColorBrush x:Key="SelectionBrush" Color="{StaticResource BrandSelectionLight}" />
+          <SolidColorBrush x:Key="AccentBrush" Color="{StaticResource BrandAccentLight}" />
           <SolidColorBrush x:Key="OnAccentBrush" Color="#FFFFFF" />
           <SolidColorBrush x:Key="DangerBrush" Color="#A14A46" />
           <SolidColorBrush x:Key="SuccessBrush" Color="#3F7A5A" />
@@ -29,7 +33,7 @@
           <SolidColorBrush x:Key="ThumbBrush" Color="#FFFFFF" />
           <!-- Glass at the default strength 100; WindowBackdrop sets the window's own tint and tones while the glass shows. -->
           <SolidColorBrush x:Key="GlassBaseBrush" Color="#B3E8E8EA" />
-          <SolidColorBrush x:Key="GlassAccentBrush" Color="#4A6076" />
+          <SolidColorBrush x:Key="GlassAccentBrush" Color="{StaticResource BrandAccentLight}" />
           <!-- Liquid glass: the light edge of a floating pane, brighter at the top. -->
           <LinearGradientBrush x:Key="GlassRimBrush" StartPoint="0%,0%" EndPoint="0%,100%">
             <GradientStop Offset="0" Color="#B3FFFFFF" />
@@ -77,15 +81,15 @@
           <SolidColorBrush x:Key="FillHoverBrush" Color="#0FF2F2F7" />
           <SolidColorBrush x:Key="FillPressedBrush" Color="#3C3C3C" />
           <SolidColorBrush x:Key="FillSelectedBrush" Color="#1AF2F2F7" />
-          <SolidColorBrush x:Key="SelectionBrush" Color="#485056" />
-          <SolidColorBrush x:Key="AccentBrush" Color="#9AB0C4" />
+          <SolidColorBrush x:Key="SelectionBrush" Color="{StaticResource BrandSelectionDark}" />
+          <SolidColorBrush x:Key="AccentBrush" Color="{StaticResource BrandAccentDark}" />
           <SolidColorBrush x:Key="OnAccentBrush" Color="#141414" />
           <SolidColorBrush x:Key="DangerBrush" Color="#D98A86" />
           <SolidColorBrush x:Key="SuccessBrush" Color="#7FB08F" />
           <SolidColorBrush x:Key="TrackBrush" Color="#4E4E4E" />
           <SolidColorBrush x:Key="ThumbBrush" Color="#E6E6E6" />
           <SolidColorBrush x:Key="GlassBaseBrush" Color="#B3171717" />
-          <SolidColorBrush x:Key="GlassAccentBrush" Color="#9AB0C4" />
+          <SolidColorBrush x:Key="GlassAccentBrush" Color="{StaticResource BrandAccentDark}" />
           <LinearGradientBrush x:Key="GlassRimBrush" StartPoint="0%,0%" EndPoint="0%,100%">
             <GradientStop Offset="0" Color="#2EFFFFFF" />
             <GradientStop Offset="1" Color="#0DFFFFFF" />
@@ -434,8 +438,8 @@
 
   <FluentTheme>
     <FluentTheme.Palettes>
-      <ColorPaletteResources x:Key="Light" Accent="#FF4A6076" RegionColor="#FFE8E8EA" ErrorText="#FFA14A46" />
-      <ColorPaletteResources x:Key="Dark" Accent="#FF9AB0C4" RegionColor="#FF171717" ErrorText="#FFD98A86" />
+      <ColorPaletteResources x:Key="Light" Accent="{StaticResource BrandAccentLight}" RegionColor="#FFE8E8EA" ErrorText="#FFA14A46" />
+      <ColorPaletteResources x:Key="Dark" Accent="{StaticResource BrandAccentDark}" RegionColor="#FF171717" ErrorText="#FFD98A86" />
     </FluentTheme.Palettes>
   </FluentTheme>
 

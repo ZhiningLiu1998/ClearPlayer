@@ -15,6 +15,7 @@ namespace No.AppUpdates;
 public partial class UpdatesWindow : Window
 {
     private readonly IAppUpdateService? _updates;
+    private readonly Func<double, IImage?>? _appIcon;
     private Step _step;
     private string? _restartBlockedReason;
     private string? _actionError;
@@ -23,18 +24,29 @@ public partial class UpdatesWindow : Window
 
     public UpdatesWindow() : this(null, string.Empty, null) { }
 
-    /// <param name="appIcon">The icon the app shows, drawn at 40 px; null leaves it out.</param>
-    public UpdatesWindow(IAppUpdateService? updates, string appName, IImage? appIcon)
+    /// <summary>The width the app's icon is drawn at, for the frame the app passes in.</summary>
+    public const double AppIconSize = 40;
+
+    /// <param name="appIcon">The app's icon for a scaling, drawn at <see cref="AppIconSize"/>; null leaves it out.</param>
+    public UpdatesWindow(IAppUpdateService? updates, string appName, Func<double, IImage?>? appIcon)
     {
         _updates = updates;
+        _appIcon = appIcon;
         InitializeComponent();
         WindowCorners.Attach(this);
         AppNameText.Text = appName;
-        AppIconImage.Source = appIcon;
-        AppIconImage.IsVisible = appIcon is not null;
+        ShowAppIcon();
+        // On a screen with another scaling the icon takes the frame for it.
+        ScalingChanged += (_, _) => ShowAppIcon();
         if (updates is not null)
             updates.StateChanged += OnStateChanged;
         Refresh();
+    }
+
+    private void ShowAppIcon()
+    {
+        AppIconImage.Source = _appIcon?.Invoke(RenderScaling);
+        AppIconImage.IsVisible = AppIconImage.Source is not null;
     }
 
     /// <summary>While set, Restart to update stays disabled and one line under the status says why.</summary>

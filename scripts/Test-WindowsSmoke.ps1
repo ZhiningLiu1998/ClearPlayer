@@ -6,7 +6,7 @@ param(
     [string] $ScriptCommit = '',
     [string] $ExpectedPackageCommit = '',
     [string] $PackageRunId = '',
-    [ValidateSet('full', 'file-picker', 'design-review', 'frosted-glass')][string] $Scenario = 'full'
+    [ValidateSet('full', 'file-picker', 'design-review', 'frosted-glass', 'icons')][string] $Scenario = 'full'
 )
 . (Join-Path $PSScriptRoot 'Build-Common.ps1')
 if (-not $IsWindows) { throw 'The desktop smoke test requires an interactive Windows x64 desktop.' }
@@ -430,6 +430,14 @@ try {
     }
     if ($Scenario -eq 'file-picker') {
         Invoke-FilePickerJourney -FixturePath $fixture
+        Close-ApplicationCleanly
+        $result.passed = $true
+        return
+    }
+    if ($Scenario -eq 'icons') {
+        $result['icons'] = Invoke-AppIconChecks -AutomationRoot $window -AppName NoPlayer `
+            -EvidenceDirectory (Join-Path $EvidenceDirectory 'icons') `
+            -CaptureWindow {param($name) Save-WindowImage $name | Out-Null}
         Close-ApplicationCleanly
         $result.passed = $true
         return

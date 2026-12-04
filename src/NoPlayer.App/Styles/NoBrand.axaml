@@ -1,0 +1,10 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <!-- NoPlayer's accent, which NoFoundation.axaml shows: the violet of its logo at the lightness of the graphite
+       accent it replaced, so every contrast stays as before (docs/DESIGN.md, "Color"). -->
+  <Color x:Key="BrandAccentLight">#615193</Color>
+  <Color x:Key="BrandAccentDark">#B0A4DF</Color>
+  <!-- The accent mixed into the content base, 32 % in light and 34 % in dark. -->
+  <Color x:Key="BrandSelectionLight">#C4BED4</Color>
+  <Color x:Key="BrandSelectionDark">#504C60</Color>
+</ResourceDictionary>
