@@ -15,7 +15,7 @@ if ($Version -notmatch '^\d+\.\d+\.\d+([-.][A-Za-z0-9.]+)?$') {
     throw 'Version must be a semantic version such as 0.1.0 or 0.1.0-preview.1.'
 }
 $OutputDirectory = [IO.Path]::GetFullPath($OutputDirectory)
-$packageName = "LarryPlayer-$Version-win-x64"
+$packageName = "NoPlayer-$Version-win-x64"
 $publishDirectory = Join-Path $OutputDirectory $packageName
 $evidence = Join-Path $OutputDirectory 'validation/publish'
 Push-Location $repository
@@ -30,7 +30,7 @@ try {
         throw "Output already exists: $publishDirectory. Choose an empty output directory to avoid stale package files."
     }
     Invoke-LoggedDotNet -LogPath "$evidence/publish.log" -Arguments @(
-        'publish', 'src/LarryPlayer.App/LarryPlayer.App.csproj', '-c', $Configuration,
+        'publish', 'src/NoPlayer.App/NoPlayer.App.csproj', '-c', $Configuration,
         '-r', 'win-x64', '--self-contained', 'true', '-p:PublishSingleFile=false',
         '-p:PublishTrimmed=false', '-p:VlcWindowsX64Enabled=true',
         '-p:VlcWindowsX86Enabled=false', '-p:VlcWindowsArm64Enabled=false',
@@ -48,7 +48,7 @@ try {
     }
 
     $nativeDirectory = Join-Path $publishDirectory 'libvlc/win-x64'
-    $assets = Get-Content 'src/LarryPlayer.App/obj/project.assets.json' -Raw | ConvertFrom-Json -AsHashtable
+    $assets = Get-Content 'src/NoPlayer.App/obj/project.assets.json' -Raw | ConvertFrom-Json -AsHashtable
     $vlcLibrary = @($assets.libraries.Keys | Where-Object { $_ -like 'VideoLAN.LibVLC.Windows/*' })
     if ($vlcLibrary.Count -ne 1) {
         throw 'Could not identify the pinned VideoLAN.LibVLC.Windows package.'

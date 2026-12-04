@@ -22,8 +22,8 @@ function Restart-BackdropPlayer {
         $process.Refresh()
         $process.MainWindowHandle -ne [IntPtr]::Zero
     }
-    [LarryPlayerSmokeWindow]::ShowWindow($process.MainWindowHandle, 9) | Out-Null
-    [LarryPlayerSmokeWindow]::SetForegroundWindow($process.MainWindowHandle) | Out-Null
+    [NoPlayerSmokeWindow]::ShowWindow($process.MainWindowHandle, 9) | Out-Null
+    [NoPlayerSmokeWindow]::SetForegroundWindow($process.MainWindowHandle) | Out-Null
     $script:window = [Windows.Automation.AutomationElement]::FromHandle($process.MainWindowHandle)
     Wait-For -Description 'the restarted playback controls' -Condition {
         $null -ne (Find-VisibleAppControl 'PlayPauseButton')

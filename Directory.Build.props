@@ -5,9 +5,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
     <Deterministic>true</Deterministic>
-    <Version>0.1.4</Version>
+    <Version>0.2.0</Version>
     <Authors>Zhining</Authors>
-    <RepositoryUrl>https://github.com/ZhiningLiu1998/LarryPlayer</RepositoryUrl>
+    <RepositoryUrl>https://github.com/ZhiningLiu1998/NoPlayer</RepositoryUrl>
     <PackageLicenseExpression>GPL-3.0-or-later</PackageLicenseExpression>
   </PropertyGroup>
 </Project>

@@ -38,7 +38,7 @@ function Write-DragEvidence {
 }
 
 $form = [Windows.Forms.Form]::new()
-$form.Text = "LarryPlayer OLE drag $Mode"
+$form.Text = "NoPlayer OLE drag $Mode"
 $form.StartPosition = [Windows.Forms.FormStartPosition]::Manual
 $form.Location = [Drawing.Point]::new($Left, $Top)
 $form.ClientSize = [Drawing.Size]::new(300, 120)

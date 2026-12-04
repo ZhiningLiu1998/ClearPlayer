@@ -1,35 +1,37 @@
-# Larry design standard
+# No design standard
 
-LarryPlayer and LarryZip share one visual standard. Its values live in
-`src/<App>.App/Styles/LarryFoundation.axaml`, which is identical in both repositories; this file
+NoPlayer and NoZip share one visual standard. Its values live in
+`src/<App>.App/Styles/NoFoundation.axaml`, which is identical in both repositories; this file
 explains them. Each app keeps its own layout and the components only it has.
 
-The standard uses the LarryTools design language (`design/apple/spec.md`, Windows values): one
+The standard uses the NoTools design language (`design/apple/spec.md`, Windows values): one
 low-saturation graphite accent, muted status colours, glass in the chrome only, and every general
 preference in one Settings flyout. The values are copied, not shared at run time; the apps depend on
 nothing outside their own package.
 
 ## Using it
 
-- Add `<StyleInclude Source="/Styles/LarryFoundation.axaml" />` as the first entry of
-  `Application.Styles`. It loads `FluentTheme` with the LarryTools palette, so the app does not load
+- Add `<StyleInclude Source="/Styles/NoFoundation.axaml" />` as the first entry of
+  `Application.Styles`. It loads `FluentTheme` with the NoTools palette, so the app does not load
   Fluent itself.
 - Read theme brushes (the Light and Dark keys below) with `DynamicResource`, so they follow the
   theme and live changes. A `StaticResource` to one of them from window or control markup does not
   resolve at load; inside a `Light` or `Dark` dictionary, a `StaticResource` alias to a theme key
-  resolves for that theme, as the shared menu aliases and LarryPlayer's slider aliases do. Sizes,
+  resolves for that theme, as the shared menu aliases and NoPlayer's slider aliases do. Sizes,
   radii, geometry, the fixed accent brushes, `FocusRing` and app-only fixed brushes can use
   `StaticResource`.
-- Values only one app needs stay in that app, named for their role (for example LarryPlayer's
-  `SurfaceContentBrush`, LarryZip's `FieldBrush`, `DropZoneBrush`, `ScrimBrush`).
+- Values only one app needs stay in that app, named for their role (for example NoPlayer's
+  `SurfaceContentBrush`, NoZip's `FieldBrush`, `DropZoneBrush`, `ScrimBrush`).
 - The frosted window backdrop is `src/<App>.App/Appearance/WindowBackdrop.cs` (namespace
-  `Larry.Appearance`), also identical in both repositories; see "Window backdrop".
+  `No.Appearance`), also identical in both repositories; see "Window backdrop". So is
+  `Appearance/AppSettings.cs`, the settings file both choices share, the icon styles and the loader
+  of each app's icons; see "App icons".
 - To change the standard, edit both copies of the shared files and this document the same way, then
   render both apps.
 
 ## Roles
 
-| | LarryPlayer | LarryZip |
+| | NoPlayer | NoZip |
 | --- | --- | --- |
 | Theme | Dark only, around a black video canvas | Follows the Windows light or dark setting, including live changes; the title bar follows |
 | Layout | Brand row, then video above a control bar that never covers it; play is centered on the window | Brand row, toolbar, file list, status banner, extraction footer |
@@ -59,7 +61,7 @@ nothing outside their own package.
 | `TrackBrush`, `ThumbBrush` | `#C6C6C6`, `#FFFFFF` | `#4E4E4E`, `#E6E6E6` | Slider, progress and switch tracks; slider and switch thumbs |
 
 Color marks state, errors and the one primary action of a view; everything else is neutral. Status
-colours are glyphs and short text on opaque surfaces, never backgrounds. Contrast, as in LarryTools: text on
+colours are glyphs and short text on opaque surfaces, never backgrounds. Contrast, as in NoTools: text on
 the selection 9.56 light and 7.36 dark; the accent with its foreground 6.51 and 8.23; secondary text
 on content 4.67 and 6.48. The primary button is 88 % opaque under the pointer.
 
@@ -75,7 +77,7 @@ on content 4.67 and 6.48. The primary button is 88 % opaque under the pointer.
   brand row only. Titles are SemiBold at the body size; the size and position carry the hierarchy,
   not extra weight.
 - Weights: Regular and SemiBold only. Sentence case; an ellipsis marks a command that asks for more
-  input. Metadata stands in columns (LarryZip's footer parts are an em space apart), never joined
+  input. Metadata stands in columns (NoZip's footer parts are an em space apart), never joined
   by `·` or `•`.
 
 ## Spacing, shape and size
@@ -83,14 +85,15 @@ on content 4.67 and 6.48. The primary button is 88 % opaque under the pointer.
 - Spacing on a 4 px grid (4, 8, 12, 16, 24, 32); window edges 16 px, 12 px in small windows. A few
   insets are set so text lines up with a glyph edge, such as 10 px between a 20 px icon and its text.
 - No visible right angle: every shape that stands on its own is rounded. `ControlCornerRadius` 7
-  for buttons, fields, rows, header cells and tooltips; `OverlayCornerRadius` 10 for menus,
+  for buttons, fields, header cells and tooltips; `OverlayCornerRadius` 10 for menus,
   flyouts, dialogs, cards and drop zones, with a 4 px inset and `ItemCornerRadius` 6 for the items
-  inside, so the corners stay concentric; `CompactCornerRadius` 5 for the small buttons inside fields;
+  inside, so the corners stay concentric; `ItemCornerRadius` 6 also for list rows: NoPlayer's
+  playlist and NoZip's file list; `SwatchCornerRadius` 12 for the 40 px icon swatches; `CompactCornerRadius` 5 for the small buttons inside fields;
   4 for keycaps and check boxes; half the thickness (a pill) for switch, slider and progress tracks and
-  scroll bar thumbs and tracks; 8 for the window outline on Windows. LarryPlayer's play, previous and
+  scroll bar thumbs and tracks; 8 for the window outline on Windows. NoPlayer's play, previous and
   next buttons are round.
 - No lines between areas: chrome, content and banners meet flush and are told apart by their fill.
-  Hairlines stay inside an area, such as under LarryZip's column header and between menu groups.
+  Hairlines stay inside an area, such as under NoZip's column header and between menu groups.
 - Straight on purpose: seams between flush full-width or full-height bands (title bar, brand row,
   toolbar, control bar, banners, list area, playlist) and their T-junctions; the media picture,
   which is never cropped; rows cut by a scroll edge; system-owned UI such as file pickers and native
@@ -100,7 +103,7 @@ on content 4.67 and 6.48. The primary button is 88 % opaque under the pointer.
   the app requests rounded corners and Windows draws them with its shadow and native title bar.
   Elsewhere on Windows (Windows 10, software rendering) the app draws the frame: radius 8 with a
   `SeparatorBrush` hairline, and a 32 px title bar with the window icon, the title in
-  `CaptionFontSize` (a main window leaves both to its brand row; LarryPlayer shows the open file's
+  `CaptionFontSize` (a main window leaves both to its brand row; NoPlayer shows the open file's
   name there) and 46 px minimize, maximize and close buttons with 1.5 px glyphs. Hover and press
   fill a rounded shape inset 4 px, red for Close, while the whole button takes the pointer; an
   inactive window dims its title and glyphs; F1 and dialogs show only Close. The window keeps
@@ -116,17 +119,27 @@ on content 4.67 and 6.48. The primary button is 88 % opaque under the pointer.
   composited windows cannot paint a caption in its place.
 - Icon buttons 32 px, small icon buttons 28 px, both with 20 px icons. Push and primary buttons 32 px
   high, at least 80 px wide, 16 px side padding. Text actions 28 px high. List rows 32 px, menu
-  items 28 px, settings rows 32 px with a 38 × 22 switch.
-- Brand row, as in LarryTools: the main window's first line, under the title bar and never on the
+  items 28 px, settings rows at least 36 px with a 38 × 22 switch; the icon row under Advanced is 48.
+- Brand row, as in NoTools: the main window's first line, under the title bar and never on the
   line of the window buttons or traffic lights. It holds the app's own icon (`Image.brand`, 22 px,
-  the `.ico` the window uses) and its name (`TextBlock.brand`, `BrandFontSize` SemiBold) 8 px
+  the 256 frame of the `.ico` the window uses, scaled down) and its name (`TextBlock.brand`, `BrandFontSize` SemiBold) 8 px
   apart, on `BrandRowHeight` 38 px of chrome, and nothing else; it moves the window, and a double
   click maximizes or restores it. The window carries the `brandRow` class: a title bar the app
-  draws keeps its drag area and window buttons, and in LarryPlayer the open file's name alone, so
+  draws keeps its drag area and window buttons, and in NoPlayer the open file's name alone, so
   the app name is not shown twice; a native title bar (Windows 11, macOS) keeps the system's
   window title, a platform difference. `Window.Title` and `Icon` still name the window to the
-  system. LarryPlayer's icon shares the outer glyph edge of its banners and control bar (22 px, 16
-  in narrow windows); LarryZip's lines up with its toolbar (16 px, 12 in compact windows).
+  system. NoPlayer's icon shares the outer glyph edge of its banners and control bar (22 px, 16
+  in narrow windows); NoZip's lines up with its toolbar (16 px, 12 in compact windows).
+
+## App icons
+
+Each app has three icons, chosen in Settings: Simple (the default), Dot and Pixel. They change only the
+icon; the interface keeps the simple design. Each is one ICO in `Assets/AppIcons/<app>-<style>.ico`
+(`simple`, `dot`, `pixel`) with frames 16, 20, 24, 32, 40, 48, 64 and 256, generated from the shared
+brand SVGs and never drawn at run time. The window takes the ICO, so Windows picks the frame for the
+title bar, Alt+Tab and the taskbar; the brand row and the swatches scale the 256 frame down. A choice
+applies at once to the window, the taskbar and the brand row, and dialogs opened afterwards. The
+executable keeps the Simple icon, so Explorer and pinned shortcuts show Simple whatever is chosen.
 
 ## Icons
 
@@ -134,7 +147,7 @@ Each app's `Controls/Icon.cs` (the same code) strokes `Data` at 1.5 px with roun
 and fills `FillData` without an outline, scaled from `DesignSize` (default 20). Glyphs are drawn
 on a 20-unit grid, so one unit is one pixel at 100 %: straight strokes sit on n.25 or n.75, and
 filled shapes keep their straight edges on whole units where the shape allows. Smaller marks use their own grid at their own size (16, 14, 12).
-`IconInfo`, `IconError`, `IconClose` and `IconSettings` (the LarryTools gear) are shared; a meaning that
+`IconInfo`, `IconError`, `IconClose` and `IconSettings` (the NoTools gear) are shared; a meaning that
 already has a glyph reuses it.
 
 ## States
@@ -149,7 +162,7 @@ already has a glyph reuses it.
 | Primary button | `AccentBrush` with `OnAccentBrush` text |
 
 Shared classes: `Button.icon` and `ToggleButton.icon` (with `Button.icon.small`), `Button.push`,
-`Button.primary`, `Button.link`, the `LarrySwitchRow` theme with the `row` class, and the `settings`
+`Button.primary`, `Button.link`, the `NoSwitchRow` theme with the `row` class, and the `settings`
 flyout presenter class.
 
 ## Keyboard focus
@@ -158,7 +171,7 @@ flyout presenter class.
 7 px controls; `ItemFocusRing`, 9, for the rows of a flyout, which carry the `row` class), not
 clipped by the parent. It is set for `Button`, `ToggleButton`, `ListBoxItem`, `CheckBox`, `TextBox`
 and `Slider`, and Avalonia shows it only after keyboard navigation, never after a click. A row whose
-highlight is inset makes the highlight its own bounds, so the ring follows it. LarryPlayer's round
+highlight is inset makes the highlight its own bounds, so the ring follows it. NoPlayer's round
 transport buttons use the same ring with radius 21 and 25. A focused field shows its accent outline
 however it was focused, since that is where typing goes.
 
@@ -171,13 +184,13 @@ message (14 px, wraps), an optional text action (`Button.link`) and a dismiss bu
 | Kind | Glyph | Used for |
 | --- | --- | --- |
 | Info | `IconInfo`, `TextSecondaryBrush` | Confirmations and outcomes that are neither success nor failure, such as an extraction that wrote no files |
-| Success | LarryZip's check in a circle, `SuccessBrush` | Work that completed and wrote files |
+| Success | NoZip's check in a circle, `SuccessBrush` | Work that completed and wrote files |
 | Error | `IconError`, `DangerBrush` | Failures; the banner stays until it is dismissed or replaced |
 
 An empty view says so in one line of `TextSecondaryBrush` text, without a large glyph or a second
-line: LarryZip shows “Drop an archive to open it”, “No results” or “This folder is empty”.
+line: NoZip shows “Drop an archive to open it”, “No results” or “This folder is empty”.
 
-LarryPlayer shows banners above the video and closes info banners after a few seconds; LarryZip
+NoPlayer shows banners above the video and closes info banners after a few seconds; NoZip
 shows them below the list. A one-click destructive action offers Undo in its banner.
 
 ## Menus and tooltips
@@ -185,8 +198,8 @@ shows them below the list. A one-click destructive action offers Undo in its ban
 Opaque `SurfaceElevatedBrush` with a `SeparatorBrush` outline, never glass: menus and flyouts have
 radius 10 and a 4 px inset, 28 px items with radius 6 and hairline separators; tooltips have radius 7.
 Avalonia draws a pop-up in a window of its own that ends at the menu's edge, so pop-ups carry no
-shadow (the LarryTools WPF menus have a light one); the in-window password card has the LarryTools shadow. Disabled
-menu items are shown at 40 %. LarryPlayer marks the current choice with an `AccentBrush` checkmark and
+shadow (the NoTools WPF menus have a light one); the in-window password card has the NoTools shadow. Disabled
+menu items are shown at 40 %. NoPlayer marks the current choice with an `AccentBrush` checkmark and
 shows dimmed section titles.
 
 ## Settings
@@ -197,11 +210,22 @@ Every general preference sits in one Settings flyout behind `Button.icon` `Setti
 outside or the button again closes it. A row that a system setting disables keeps its place at 40 %,
 and one line of `CaptionFontSize` `TextSecondaryBrush` text under it says why.
 
-| | LarryPlayer | LarryZip |
+| | NoPlayer | NoZip |
 | --- | --- | --- |
 | Place | Start of the control row, so it fits every window width; the flyout opens upward | End of the toolbar; the flyout opens downward |
-| Rows | Frosted glass; Keyboard shortcuts (F1) | Frosted glass |
-| Hidden | In the mini player and in full screen (G and F1 still work); the frosted glass row where the frost can never work | Where the frost can never work, since nothing else is in it |
+| Rows | Frosted glass; Keyboard shortcuts (F1); Advanced | Frosted glass; Advanced |
+| Hidden | In the mini player and in full screen (G and F1 still work); the frosted glass row where the frost can never work | The frosted glass row where the frost can never work; Settings itself stays |
+
+Advanced is the last row: a `NoDisclosureRow` toggle with a chevron at its end, collapsed each time
+Settings opens. Expanded, it shows one row, as tall as its swatches with 4 px above and below: the
+label Icon and three `NoIconChoice` swatches, Simple, Dot and Pixel, 4 px apart. A swatch is 40 × 40
+with radius 12 and the 32 px icon; the chosen one has a 2 px `AccentBrush` ring inside its edge, and
+the pointer adds `FillHoverBrush`. Each swatch's name is its tooltip and accessible name; nothing is
+written under them. Tab enters the swatches at the chosen one, arrow keys move and choose, wrapping
+at the ends, and Space or Enter choose; a click chooses. Keyboard focus shows the 2 px ring 1 px
+outside the swatch, radius 15. A choice applies at once and is saved; when the save fails, the
+previous icon stays and one `CaptionFontSize` `DangerBrush` line under the row says so until a save
+succeeds. Keys typed in Settings go to its rows, never to the player's shortcuts.
 
 ## Window backdrop
 
@@ -210,8 +234,8 @@ system compositor through Avalonia's window transparency: acrylic on Windows 11 
 later) and the behind-window effect view on macOS. There is no blur inside the app, no screen
 capture and no animation; dialogs stay opaque.
 
-- Chrome takes the frost, content does not: the brand row, LarryPlayer's control bar and playlist and
-  LarryZip's toolbar and footer take `GlassBaseBrush`, the chrome colour at 82 % as in LarryTools. The video canvas,
+- Chrome takes the frost, content does not: the brand row, NoPlayer's control bar and playlist and
+  NoZip's toolbar and footer take `GlassBaseBrush`, the chrome colour at 82 % as in NoTools. The video canvas,
   the file list, banners, cards, fields, menus, flyouts and tooltips keep their opaque surfaces, and
   every state keeps its usual token on top of the tint. Text on chrome is `TextPrimaryBrush` or
   `ChromeSecondaryBrush`, never `TextSecondaryBrush` or a status colour.
@@ -233,14 +257,19 @@ capture and no animation; dialogs stay opaque.
   much it costs. Turning it off
   removes the native effect (`Transparent` on Windows, `None` on macOS), and the fallback background
   is the theme surface, never white.
-- The switch is the `LarrySwitchRow` `FrostedGlassButton` in Settings, with the `FrostedGlassReason`
+- The switch is the `NoSwitchRow` `FrostedGlassButton` in Settings, with the `FrostedGlassReason`
   line under it; `BindSwitch(button, reason)` gives them their name, state and text. Both are hidden
   where the frost can never work (Windows 10, a platform without blur). While a system setting turns
   it off, the switch is disabled and the line, and the switch's help text for assistive technology,
-  say why. Unlike the LarryTools spec, which follows the system setting only, the apps keep this switch
+  say why. Unlike the NoTools spec, which follows the system setting only, the apps keep this switch
   so a saved choice is never lost. The choice is on by default and saved per app in
-  `%LOCALAPPDATA%\<App>\settings.json` only when it changes. While that file does not exist, the app
-  reads the file of its earlier name (`ClearPlayer` or `ClearArchive`), which it never changes.
+  `%LOCALAPPDATA%\<App>\settings.json` (key `frostedGlass`) only when it changes; the icon choice
+  is the `iconStyle` key of the same file (`simple`, `dot` or `pixel`; anything else reads as
+  `simple` and is left as it is). Saving one key keeps the others. While that file does not exist,
+  the app reads the file of its earlier names, `LarryPlayer` then `ClearPlayer` (NoZip: `LarryZip`
+  then `ClearArchive`): the first that exists counts, even when it cannot be read, and none of them
+  is ever changed or deleted. The first save starts from that file's keys, so a choice saved under
+  an earlier name is kept.
   System settings are read at start, on activation, on theme or contrast changes and, on Windows, on
   settings, power-saving and session messages; macOS picks up changes at the next activation. The
   native effect is requested only while the window is shown and not full screen; showing it again
@@ -262,7 +291,7 @@ as glyphs.
 
 Small windows reduce spacing and hide secondary controls before anything else; every function stays
 reachable through a visible control or a shortcut, and Settings stays visible at every normal window
-size. LarryPlayer below 600 px uses 12 px edges and 28 px option buttons and hides the volume slider;
+size. NoPlayer below 600 px uses 12 px edges and 28 px option buttons and hides the volume slider;
 the mini player hides the brand row, Settings, speed, audio and subtitles, and playlist (their keys
-still work), and full screen hides the brand row as well. LarryZip below 640 px hides the packed and
+still work), and full screen hides the brand row as well. NoZip below 640 px hides the packed and
 modified columns, shortens the path and gives the overwrite option and the actions their own row.

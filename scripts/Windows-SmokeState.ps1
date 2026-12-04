@@ -21,18 +21,18 @@ function Get-AutomationState {
 function Get-NativeWindowState {
     param([IntPtr] $Handle)
     $owner = [uint32]0
-    $thread = [LarryPlayerSmokeWindow]::GetWindowThreadProcessId($Handle, [ref] $owner)
-    $style = [LarryPlayerSmokeWindow]::WindowStyle($Handle)
-    $rect = [LarryPlayerSmokeWindow+Rect]::new()
-    $bounds = if ([LarryPlayerSmokeWindow]::GetWindowRect($Handle, [ref] $rect)) {
+    $thread = [NoPlayerSmokeWindow]::GetWindowThreadProcessId($Handle, [ref] $owner)
+    $style = [NoPlayerSmokeWindow]::WindowStyle($Handle)
+    $rect = [NoPlayerSmokeWindow+Rect]::new()
+    $bounds = if ([NoPlayerSmokeWindow]::GetWindowRect($Handle, [ref] $rect)) {
         @{ left = $rect.Left; top = $rect.Top; right = $rect.Right; bottom = $rect.Bottom }
     } else { $null }
     return [ordered]@{
         handle = $Handle.ToInt64()
-        className = [LarryPlayerSmokeWindow]::WindowClass($Handle)
+        className = [NoPlayerSmokeWindow]::WindowClass($Handle)
         processId = $owner
         threadId = $thread
-        parent = [LarryPlayerSmokeWindow]::GetParent($Handle).ToInt64()
+        parent = [NoPlayerSmokeWindow]::GetParent($Handle).ToInt64()
         style = $style.ToString('X')
         disabled = ($style -band 0x08000000) -ne 0
         visible = ($style -band 0x10000000) -ne 0
@@ -42,11 +42,11 @@ function Get-NativeWindowState {
 
 function Save-InteractionState {
     param([string] $Name)
-    $foreground = Get-NativeWindowState ([LarryPlayerSmokeWindow]::GetForegroundWindow())
+    $foreground = Get-NativeWindowState ([NoPlayerSmokeWindow]::GetForegroundWindow())
     $main = Get-NativeWindowState $process.MainWindowHandle
-    $info = [LarryPlayerSmokeWindow+GuiThreadInfo]::new()
+    $info = [NoPlayerSmokeWindow+GuiThreadInfo]::new()
     $info.Size = [Runtime.InteropServices.Marshal]::SizeOf($info)
-    $applicationThread = if ([LarryPlayerSmokeWindow]::GetGUIThreadInfo($main.threadId, [ref] $info)) {
+    $applicationThread = if ([NoPlayerSmokeWindow]::GetGUIThreadInfo($main.threadId, [ref] $info)) {
         @{
             id = $main.threadId
             active = Get-NativeWindowState $info.Active
@@ -56,12 +56,12 @@ function Save-InteractionState {
     } else {
         @{ error = [Runtime.InteropServices.Marshal]::GetLastWin32Error() }
     }
-    $point = [LarryPlayerSmokeWindow+Point]::new()
-    $pointer = if ([LarryPlayerSmokeWindow]::GetCursorPos([ref] $point)) {
+    $point = [NoPlayerSmokeWindow+Point]::new()
+    $pointer = if ([NoPlayerSmokeWindow]::GetCursorPos([ref] $point)) {
         @{
             x = $point.X
             y = $point.Y
-            window = Get-NativeWindowState ([LarryPlayerSmokeWindow]::WindowFromPoint($point))
+            window = Get-NativeWindowState ([NoPlayerSmokeWindow]::WindowFromPoint($point))
         }
     } else { $null }
     [ordered]@{
@@ -73,7 +73,7 @@ function Save-InteractionState {
         foreground = $foreground
         applicationThread = $applicationThread
         pointer = $pointer
-        childWindows = @([LarryPlayerSmokeWindow]::ChildWindows($process.MainWindowHandle) |
+        childWindows = @([NoPlayerSmokeWindow]::ChildWindows($process.MainWindowHandle) |
             ForEach-Object { Get-NativeWindowState $_ })
     } | ConvertTo-Json -Depth 6 | Set-Content "$EvidenceDirectory/$Name-input-state.json"
 }

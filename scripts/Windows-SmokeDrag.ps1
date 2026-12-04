@@ -61,18 +61,18 @@ function Invoke-NativeFileDrop {
     $source = Start-DragFixture -Mode Send -Name "$Name-source" -MediaPath $MediaPath
     $inputLog = [Collections.Generic.List[object]]::new()
     $handle = [IntPtr]$source.Ready.windowHandle
-    [LarryPlayerSmokeWindow]::SetForegroundWindow($handle) | Out-Null
+    [NoPlayerSmokeWindow]::SetForegroundWindow($handle) | Out-Null
     Wait-For -Description 'drag source focus' -Seconds 5 -Condition {
-        [LarryPlayerSmokeWindow]::GetForegroundWindow() -eq $handle
+        [NoPlayerSmokeWindow]::GetForegroundWindow() -eq $handle
     }
     Save-WindowImage "$Name-source" -Handle $handle | Out-Null
     $startX = [int]$source.Ready.centerX
     $startY = [int]$source.Ready.centerY
     try {
-        if (-not [LarryPlayerSmokeWindow]::SetCursorPos($startX, $startY)) {
+        if (-not [NoPlayerSmokeWindow]::SetCursorPos($startX, $startY)) {
             throw 'Could not move the pointer to the drag source.'
         }
-        [LarryPlayerSmokeWindow]::LeftButton($true)
+        [NoPlayerSmokeWindow]::LeftButton($true)
         $inputLog.Add([ordered]@{ action = 'left-down'; x = $startX; y = $startY; utc = [DateTimeOffset]::UtcNow.ToString('o') })
         Wait-For -Description 'a native OLE drag session' -Seconds 5 -Condition {
             $events = Get-Content "$($source.Directory)/events.json" -Raw | ConvertFrom-Json
@@ -81,14 +81,14 @@ function Invoke-NativeFileDrop {
         for ($step = 1; $step -le 8; $step++) {
             $x = [int]($startX + ($TargetX - $startX) * $step / 8)
             $y = [int]($startY + ($TargetY - $startY) * $step / 8)
-            if (-not [LarryPlayerSmokeWindow]::SetCursorPos($x, $y)) { throw 'Native drag pointer movement failed.' }
+            if (-not [NoPlayerSmokeWindow]::SetCursorPos($x, $y)) { throw 'Native drag pointer movement failed.' }
             $inputLog.Add([ordered]@{ action = 'move'; x = $x; y = $y; utc = [DateTimeOffset]::UtcNow.ToString('o') })
             Start-Sleep -Milliseconds 80
         }
         Start-Sleep -Milliseconds 300
         Save-WindowImage "$Name-drag-over" | Out-Null
     } finally {
-        [LarryPlayerSmokeWindow]::LeftButton($false)
+        [NoPlayerSmokeWindow]::LeftButton($false)
         $inputLog.Add([ordered]@{ action = 'left-up'; x = $TargetX; y = $TargetY; utc = [DateTimeOffset]::UtcNow.ToString('o') })
         $inputLog | ConvertTo-Json -Depth 5 | Set-Content "$($source.Directory)/native-input.json"
     }
@@ -103,11 +103,11 @@ function Invoke-NativeFileDrop {
 }
 
 function Focus-Application {
-    [LarryPlayerSmokeWindow]::SetForegroundWindow($process.MainWindowHandle) | Out-Null
+    [NoPlayerSmokeWindow]::SetForegroundWindow($process.MainWindowHandle) | Out-Null
     Wait-For -Description 'application focus' -Seconds 5 -Condition {
         $foregroundProcess = [uint32]0
-        [LarryPlayerSmokeWindow]::GetWindowThreadProcessId(
-            [LarryPlayerSmokeWindow]::GetForegroundWindow(), [ref] $foregroundProcess
+        [NoPlayerSmokeWindow]::GetWindowThreadProcessId(
+            [NoPlayerSmokeWindow]::GetForegroundWindow(), [ref] $foregroundProcess
         ) | Out-Null
         $foregroundProcess -eq $process.Id
     }
@@ -120,7 +120,7 @@ function Click-AppControl {
     if ($null -eq $control) { throw "The visible control $AutomationId was not found." }
     $point = $control.GetClickablePoint()
     Assert-ApplicationForeground
-    [LarryPlayerSmokeWindow]::ClickAt([int]$point.X, [int]$point.Y)
+    [NoPlayerSmokeWindow]::ClickAt([int]$point.X, [int]$point.Y)
     $result.nativeInput.Add([ordered]@{
         action = 'control-click'
         automationId = $AutomationId
@@ -178,7 +178,7 @@ function Select-SubtitleMenuChoice {
     if ($choices.Count -ne 1) { throw "Could not find exactly one subtitle option named $Name." }
     $point = $choices[0].element.GetClickablePoint()
     Assert-ApplicationForeground
-    [LarryPlayerSmokeWindow]::ClickAt([int]$point.X, [int]$point.Y)
+    [NoPlayerSmokeWindow]::ClickAt([int]$point.X, [int]$point.Y)
     $result.nativeInput.Add([ordered]@{
         action = 'subtitle-menu-click'
         name = $Name

@@ -7,4 +7,4 @@ TestResults/
 .idea/
 *.user
 *.suo
-/LarryPlayer/history.json*
+/NoPlayer/history.json*

@@ -89,9 +89,10 @@ function Use-BackdropSettings {
     try {
         $openWait = [Diagnostics.Stopwatch]::StartNew()
         $toggle = Find-BackdropToggle $AutomationRoot
-        # Player keeps the shortcuts row when blur is unsupported; Archive hides Settings entirely.
+        # Both apps keep Advanced available when native blur is unsupported.
         while ($null -eq $toggle -and
-               $null -eq (Find-BackdropSettingsControl $AutomationRoot 'SettingsShortcutsButton')) {
+               $null -eq (Find-BackdropSettingsControl $AutomationRoot 'SettingsShortcutsButton') -and
+               $null -eq (Find-BackdropSettingsControl $AutomationRoot 'AdvancedButton')) {
             if ($openWait.Elapsed.TotalSeconds -gt 5) { throw 'Settings did not open.' }
             Start-Sleep -Milliseconds 50
             $toggle = Find-BackdropToggle $AutomationRoot
@@ -100,12 +101,14 @@ function Use-BackdropSettings {
     } finally {
         if ($null -ne (Find-BackdropToggle $AutomationRoot) -or
             $null -ne (Find-BackdropSettingsControl $AutomationRoot 'SettingsShortcutsButton') -or
+            $null -ne (Find-BackdropSettingsControl $AutomationRoot 'AdvancedButton') -or
             (Get-BackdropFlyoutCount $AutomationRoot) -gt $flyoutsBefore) {
             $invoke.Invoke()
         }
         $closeWait = [Diagnostics.Stopwatch]::StartNew()
         while ($null -ne (Find-BackdropToggle $AutomationRoot) -or
                $null -ne (Find-BackdropSettingsControl $AutomationRoot 'SettingsShortcutsButton') -or
+               $null -ne (Find-BackdropSettingsControl $AutomationRoot 'AdvancedButton') -or
                (Get-BackdropFlyoutCount $AutomationRoot) -gt $flyoutsBefore) {
             if ($closeWait.Elapsed.TotalSeconds -gt 5) { throw 'Settings did not close.' }
             Start-Sleep -Milliseconds 50

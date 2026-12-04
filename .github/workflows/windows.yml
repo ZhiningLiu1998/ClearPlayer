@@ -85,7 +85,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: LarryPlayer-validation
+          name: NoPlayer-validation
           path: artifacts/validation
           if-no-files-found: warn
           retention-days: 3
@@ -129,7 +129,7 @@ jobs:
       - name: Download the existing candidate package
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          pattern: LarryPlayer-*-win-x64
+          pattern: NoPlayer-*-win-x64
           merge-multiple: true
           path: artifacts/packages
           github-token: ${{ github.token }}
@@ -140,14 +140,14 @@ jobs:
           PACKAGE_RUN_ID: ${{ inputs.package_run_id }}
           SMOKE_SCENARIO: ${{ inputs.smoke_scenario }}
         run: |
-          $packages = @(Get-ChildItem artifacts/packages/LarryPlayer-*-win-x64.zip)
+          $packages = @(Get-ChildItem artifacts/packages/NoPlayer-*-win-x64.zip)
           if ($packages.Count -ne 1) { throw 'Expected exactly one portable ZIP in the candidate artifact.' }
           ./scripts/Test-WindowsSmoke.ps1 -PackagePath $packages[0].FullName -ScriptCommit $env:GITHUB_SHA -ExpectedPackageCommit $env:PACKAGE_COMMIT -PackageRunId $env:PACKAGE_RUN_ID -Scenario $env:SMOKE_SCENARIO
       - name: Upload smoke replay evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: LarryPlayer-smoke-${{ inputs.smoke_scenario }}-validation
+          name: NoPlayer-smoke-${{ inputs.smoke_scenario }}-validation
           path: artifacts/validation/smoke
           if-no-files-found: warn
           retention-days: 3

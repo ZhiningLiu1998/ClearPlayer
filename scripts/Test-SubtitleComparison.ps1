@@ -5,7 +5,7 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 New-Item -ItemType Directory -Force $EvidenceDirectory | Out-Null
 . (Join-Path $PSScriptRoot 'Windows-SmokeSubtitles.ps1')
-$fixture = Get-Content (Join-Path $PSScriptRoot '../tests/LarryPlayer.App.Tests/Fixtures/subtitle-pixels.json') -Raw |
+$fixture = Get-Content (Join-Path $PSScriptRoot '../tests/NoPlayer.App.Tests/Fixtures/subtitle-pixels.json') -Raw |
     ConvertFrom-Json
 
 function New-TestFrame {
