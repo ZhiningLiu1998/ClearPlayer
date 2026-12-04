@@ -42,7 +42,8 @@ function Invoke-BackdropPlayerJourney {
         systemPolicy = $null
         nativeBackdropObserved = $false
         fallbackVerified = $false
-        switchVisible = $false
+        strengthVisible = $false
+        available = $false
         fallbackPreferences = @()
     }
     $result.designReview = [ordered]@{ states = [Collections.Generic.List[object]]::new() }
@@ -51,8 +52,8 @@ function Invoke-BackdropPlayerJourney {
     Set-DesignWindowSize 980 640
     Save-DesignLayout 'glass-empty-layout'
     Invoke-BackdropComparison -ApplicationProcess $process -EvidenceDirectory "$EvidenceDirectory/backdrop" `
-        -SetPreference { param($enabled) Set-BackdropToggle $window $enabled } `
-        -ReadPreference { Get-BackdropToggleState $window } `
+        -SetPreference { param($enabled) Set-BackdropEnabledPreference $window $enabled } `
+        -ReadPreference { Get-BackdropEnabledPreference $window } `
         -CanEnable { Test-BackdropAvailable $window } `
         -CaptureWindow { param($name) Save-WindowImage $name | Out-Null }
     $observed = Get-Content "$EvidenceDirectory/backdrop/backdrop.json" -Raw | ConvertFrom-Json
@@ -63,18 +64,19 @@ function Invoke-BackdropPlayerJourney {
     $result.frostedGlass.status = $observed.status
     $result.frostedGlass.nativeBackdropObserved = $observed.nativeBackdropObserved
     $result.frostedGlass.fallbackVerified = $observed.fallbackVerified
-    $result.frostedGlass.switchVisible = Test-BackdropSwitchPresent $window
+    $result.frostedGlass.strengthVisible = Test-BackdropStrengthPresent $window
+    $result.frostedGlass.available = $available
     if ($available) {
         $result.frostedGlass.systemPolicy = Test-BackdropTransparencyPreference -ApplicationProcess $process `
             -AutomationRoot $window -CaptureWindow { param($name) Save-WindowImage $name | Out-Null }
-        Set-BackdropToggle $window $false
+        Set-BackdropEnabledPreference $window $false
         Restart-BackdropPlayer 'saved-off' -CloseGesture EdgeToCenter
-        if (Get-BackdropToggleState $window) { throw 'The saved off preference was lost at startup.' }
-        Set-BackdropToggle $window $true
+        if (Get-BackdropEnabledPreference $window) { throw 'The saved off preference was lost at startup.' }
+        Set-BackdropEnabledPreference $window $true
         Restart-BackdropPlayer 'saved-on' -CloseGesture CenterToEdge
-        if (-not (Get-BackdropToggleState $window)) { throw 'The saved on preference was lost at startup.' }
+        if (-not (Get-BackdropEnabledPreference $window)) { throw 'The saved on preference was lost at startup.' }
     } else {
-        Assert-BackdropSwitchAbsent $window
+        Assert-BackdropStrengthUnavailable $window
         $result.frostedGlass.opaqueSurface = Assert-BackdropOpaqueSurface `
             -EvidenceDirectory "$EvidenceDirectory/backdrop" -ExpectedColor '#171717' -Edge bottom -Dpi $observed.dpi
         $result.frostedGlass.limitation = 'Native blur and its on/off performance remain unverified on this desktop.'
@@ -96,7 +98,7 @@ function Invoke-BackdropPlayerJourney {
     $openedTitle = $window.Current.Name
     $playbackModes = if ($available) { @($false, $true, $true, $false) } else { @($false) }
     foreach ($enabled in $playbackModes) {
-        if ($available) { Set-BackdropToggle $window $enabled }
+        if ($available) { Set-BackdropEnabledPreference $window $enabled }
         $seekControl = Find-VisibleAppControl 'SeekSlider'
         $seekRange = $seekControl.GetCurrentPattern([Windows.Automation.RangeValuePattern]::Pattern)
         $seekRange.SetValue(2000)
@@ -106,7 +108,7 @@ function Invoke-BackdropPlayerJourney {
         $result.frostedGlass.playbackSamples += Measure-BackdropProcessActivity `
             -ApplicationProcess $process -Frosted $enabled -Workload 'video playback with playlist'
     }
-    if ($available) { Set-BackdropToggle $window $true }
+    if ($available) { Set-BackdropEnabledPreference $window $true }
     Click-AppControl 'PlaylistButton'
     foreach ($rateLabel in @('1.25×', '1.5×', '1.75×')) {
         Send-ApplicationKey -VirtualKey 0xDD -Name ']'
@@ -122,9 +124,9 @@ function Invoke-BackdropPlayerJourney {
     Set-DesignWindowSize 980 640
     if ($available) {
         Send-ApplicationKey -VirtualKey 0x47 -Name G
-        Wait-For -Description 'G turning the backdrop off' -Condition { -not (Get-BackdropToggleState $window) }
+        Wait-For -Description 'G turning the backdrop off' -Condition { -not (Get-BackdropEnabledPreference $window) }
         Send-ApplicationKey -VirtualKey 0x47 -Name G
-        Wait-For -Description 'G restoring the backdrop' -Condition { Get-BackdropToggleState $window }
+        Wait-For -Description 'G restoring the backdrop' -Condition { Get-BackdropEnabledPreference $window }
     }
     Click-AppControl 'FullscreenButton'
     Start-Sleep -Milliseconds 400
@@ -135,7 +137,7 @@ function Invoke-BackdropPlayerJourney {
         $null -ne $control -and ([Windows.Automation.TogglePattern]$control.GetCurrentPattern(
             [Windows.Automation.TogglePattern]::Pattern)).Current.ToggleState -eq [Windows.Automation.ToggleState]::Off
     }
-    if ($available -and -not (Get-BackdropToggleState $window)) { throw 'Fullscreen discarded the preferred backdrop.' }
+    if ($available -and -not (Get-BackdropEnabledPreference $window)) { throw 'Fullscreen discarded the preferred backdrop.' }
     Save-DesignLayout 'glass-after-fullscreen'
     $result.frostedGlass.layoutStates = $result.designReview.states.ToArray()
     Restart-BackdropPlayer 'glass-design-review'

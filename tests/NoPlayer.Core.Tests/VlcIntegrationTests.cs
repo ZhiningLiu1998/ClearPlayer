@@ -86,6 +86,45 @@ public sealed class VlcIntegrationTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public async Task ChaptersExposeRealTitlesAndSeekWithoutLeakingIntoTheNextFile()
+    {
+        using var engine = CreateEngine();
+        engine.Open(Path.Combine(AppContext.BaseDirectory, "Fixtures", "chapters.mkv"));
+        await WaitFor(() => engine.Snapshot.IsPlaying && engine.Snapshot.Chapters.Count == 2,
+            "VLC did not expose the two fixture chapters.");
+        var chapters = engine.Snapshot.Chapters;
+        Assert.Equal("Opening", chapters[0].Name);
+        Assert.Equal("第二章", chapters[1].Name);
+        Assert.Equal(8_000, chapters[1].PositionMs);
+        engine.Seek(chapters[1].PositionMs);
+        await WaitFor(() => engine.Snapshot.ChapterIndex == 1 && engine.Snapshot.PositionMs >= 7_750,
+            "Selecting a chapter did not seek to its start.");
+        Assert.Same(chapters, engine.Snapshot.Chapters);
+        engine.Open(VideoFixture);
+        await WaitFor(() => engine.Snapshot.IsPlaying, "The next video did not start.");
+        Assert.Empty(engine.Snapshot.Chapters);
+        Assert.Equal(-1, engine.Snapshot.ChapterIndex);
+    }
+
+    [Fact]
+    public async Task AudioAndSubtitleTimingReachVlcInMicroseconds()
+    {
+        using var files = new TestFiles();
+        using var engine = CreateEngine();
+        var native = Assert.IsType<MediaPlayer>(engine.NativePlayer);
+        engine.Open(VideoFixture);
+        engine.SetAudioDelay(-150);
+        engine.SetSubtitleDelay(250);
+        await WaitFor(() => native.AudioDelay == -150_000 && native.SpuDelay == 250_000,
+            "The requested millisecond corrections did not reach VLC.");
+        Assert.Equal(-150, engine.Snapshot.AudioDelayMs);
+        Assert.Equal(250, engine.Snapshot.SubtitleDelayMs);
+        engine.Open(files.Wave("another.wav", seconds: 12));
+        await WaitFor(() => engine.Snapshot.IsPlaying && native.AudioDelay == 0 && native.SpuDelay == 0,
+            "Changing media did not clear the timing corrections.");
+    }
+
+    [Fact]
     public async Task AudioTracksAndExternalSubtitlesAreActuallySelected()
     {
         using var files = new TestFiles();

@@ -1,6 +1,7 @@
 namespace NoPlayer.Core;
 
 public sealed record MediaTrack(int Id, string Name);
+public sealed record MediaChapter(int Id, string Name, long PositionMs, long DurationMs);
 
 public sealed record PlayerSnapshot
 {
@@ -15,4 +16,8 @@ public sealed record PlayerSnapshot
     public IReadOnlyList<MediaTrack> SubtitleTracks { get; init; } = Array.Empty<MediaTrack>();
     public int AudioTrackId { get; init; } = -1;
     public int SubtitleTrackId { get; init; } = -1;
+    public long AudioDelayMs { get; init; }
+    public long SubtitleDelayMs { get; init; }
+    public IReadOnlyList<MediaChapter> Chapters { get; init; } = Array.Empty<MediaChapter>();
+    public int ChapterIndex { get; init; } = -1;
 }

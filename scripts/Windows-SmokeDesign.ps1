@@ -67,8 +67,8 @@ public static class NoPlayerDesignDisplay
         restored = $false
     }
     if ($originalDesignDisplay.Width -ge 1600 -and $originalDesignDisplay.Height -ge 900) { return }
-    if ($env:GITHUB_ACTIONS -ne 'true') {
-        throw 'The design gallery needs a desktop of at least 1600 × 900; it only adjusts disposable GitHub runners automatically.'
+    if ($env:NO_TEST_DISPOSABLE_DESKTOP -ne '1') {
+        throw 'The design gallery needs a desktop of at least 1600 × 900; it only adjusts a disposable test desktop when NO_TEST_DISPOSABLE_DESKTOP=1.'
     }
     $modes = @([NoPlayerDesignDisplay]::Available())
     $modes | Select-Object Width, Height, BitsPerPixel, Frequency |
@@ -486,7 +486,7 @@ function Invoke-DesignReviewJourney {
         Start-Sleep -Milliseconds 100
     }
     Save-WindowImage 'design-06-shortcuts' -Handle $handle | Out-Null
-    if ($Scenario -eq 'frosted-glass' -and -not $result.frostedGlass.switchVisible) {
+    if ($Scenario -eq 'frosted-glass' -and -not $result.frostedGlass.available) {
         $frostText = [Windows.Automation.PropertyCondition]::new(
             [Windows.Automation.AutomationElement]::NameProperty, 'Frosted glass')
         if ($null -ne $designDialog.FindFirst([Windows.Automation.TreeScope]::Descendants, $frostText)) {

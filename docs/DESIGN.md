@@ -22,10 +22,10 @@ nothing outside their own package.
   `StaticResource`.
 - Values only one app needs stay in that app, named for their role (for example NoPlayer's
   `SurfaceContentBrush`, NoZip's `FieldBrush`, `DropZoneBrush`, `ScrimBrush`).
-- The frosted window backdrop is `src/<App>.App/Appearance/WindowBackdrop.cs` (namespace
-  `No.Appearance`), also identical in both repositories; see "Window backdrop". So is
-  `Appearance/AppSettings.cs`, the settings file both choices share, the icon styles and the loader
-  of each app's icons; see "App icons".
+- The glass window backdrop is `src/<App>.App/Appearance/WindowBackdrop.cs` (namespace
+  `No.Appearance`), with `Appearance/GlassField.cs` for the liquid style, also identical in both
+  repositories; see "Window backdrop". So is `Appearance/AppSettings.cs`, the settings file the glass
+  and icon choices share, the icon styles and the loader of each app's icons; see "App icons".
 - To change the standard, edit both copies of the shared files and this document the same way, then
   render both apps.
 
@@ -34,7 +34,7 @@ nothing outside their own package.
 | | NoPlayer | NoZip |
 | --- | --- | --- |
 | Theme | Dark only, around a black video canvas | Follows the Windows light or dark setting, including live changes; the title bar follows |
-| Layout | Brand row, then video above a control bar that never covers it; play is centered on the window | Brand row, toolbar, file list, status banner, extraction footer |
+| Layout | Brand row, then video above a control bar that never covers it; play is centered on the window | Brand row, toolbar, file list, status banner, extraction footer. New archive shows the items to add in the list area and Save as in the footer; Close (Esc) returns to the open archive. |
 | Small windows | Narrow below 600 px; mini player that stays on top | Compact below 640 px; minimum 480 × 380 |
 
 ## Color
@@ -88,7 +88,8 @@ on content 4.67 and 6.48. The primary button is 88 % opaque under the pointer.
   for buttons, fields, header cells and tooltips; `OverlayCornerRadius` 10 for menus,
   flyouts, dialogs, cards and drop zones, with a 4 px inset and `ItemCornerRadius` 6 for the items
   inside, so the corners stay concentric; `ItemCornerRadius` 6 also for list rows: NoPlayer's
-  playlist and NoZip's file list; `SwatchCornerRadius` 12 for the 40 px icon swatches; `CompactCornerRadius` 5 for the small buttons inside fields;
+  playlist and NoZip's file list; `SwatchCornerRadius` 12 for the 40 px icon swatches and the floating panes of the liquid
+  glass; `CompactCornerRadius` 5 for the small buttons inside fields and the choices of a segmented control, whose track has 7;
   4 for keycaps and check boxes; half the thickness (a pill) for switch, slider and progress tracks and
   scroll bar thumbs and tracks; 8 for the window outline on Windows. NoPlayer's play, previous and
   next buttons are round.
@@ -119,7 +120,8 @@ on content 4.67 and 6.48. The primary button is 88 % opaque under the pointer.
   composited windows cannot paint a caption in its place.
 - Icon buttons 32 px, small icon buttons 28 px, both with 20 px icons. Push and primary buttons 32 px
   high, at least 80 px wide, 16 px side padding. Text actions 28 px high. List rows 32 px, menu
-  items 28 px, settings rows at least 36 px with a 38 × 22 switch; the icon row under Advanced is 48.
+  items 28 px, settings rows at least 36 px with a 38 × 22 switch, a 26 px segmented control or a 112 px slider
+  and its 30 px reading; the icon row under Advanced is 48.
 - Brand row, as in NoTools: the main window's first line, under the title bar and never on the
   line of the window buttons or traffic lights. It holds the app's own icon (`Image.brand`, 22 px,
   the 256 frame of the `.ico` the window uses, scaled down) and its name (`TextBlock.brand`, `BrandFontSize` SemiBold) 8 px
@@ -158,12 +160,15 @@ already has a glyph reuses it.
 | Selected row | `SelectionBrush`, also under the pointer; hover never covers the selection |
 | Toggled icon button | `FillSelectedBrush`, glyph in `AccentBrush` |
 | Switch | Track `TrackBrush` with a `ThumbBrush` thumb; on: `AccentBrush` track, `OnAccentBrush` thumb |
+| Segmented control | Track `FillSelectedBrush`; the chosen choice on `SegmentSelectedBrush` with a `SeparatorBrush` hairline |
+| Slider | 4 px `TrackBrush` pill with the value in `AccentBrush`; 12 px thumb, `AccentBrush` in light, `ThumbBrush` in dark |
 | Disabled | The resting look at 40 % opacity; a label beside a disabled field dims with it |
 | Primary button | `AccentBrush` with `OnAccentBrush` text |
 
 Shared classes: `Button.icon` and `ToggleButton.icon` (with `Button.icon.small`), `Button.push`,
-`Button.primary`, `Button.link`, the `NoSwitchRow` theme with the `row` class, and the `settings`
-flyout presenter class.
+`Button.primary`, `Button.link`, `Button.row`, the `NoSwitchRow`, `NoDisclosureRow`, `NoIconChoice` and
+`NoSegment` themes (rows carry the `row` class), `Border.segments`, `Grid.settingRow`, `Slider.setting`,
+`TextBlock.reading`, `Ellipse.badge`, and the `settings` flyout presenter class.
 
 ## Keyboard focus
 
@@ -184,7 +189,7 @@ message (14 px, wraps), an optional text action (`Button.link`) and a dismiss bu
 | Kind | Glyph | Used for |
 | --- | --- | --- |
 | Info | `IconInfo`, `TextSecondaryBrush` | Confirmations and outcomes that are neither success nor failure, such as an extraction that wrote no files |
-| Success | NoZip's check in a circle, `SuccessBrush` | Work that completed and wrote files |
+| Success | NoZip's check in a circle, `SuccessBrush` | Work that completed and wrote files, or a test that found no errors |
 | Error | `IconError`, `DangerBrush` | Failures; the banner stays until it is dismissed or replaced |
 
 An empty view says so in one line of `TextSecondaryBrush` text, without a large glyph or a second
@@ -213,8 +218,17 @@ and one line of `CaptionFontSize` `TextSecondaryBrush` text under it says why.
 | | NoPlayer | NoZip |
 | --- | --- | --- |
 | Place | Start of the control row, so it fits every window width; the flyout opens upward | End of the toolbar; the flyout opens downward |
-| Rows | Frosted glass; Keyboard shortcuts (F1); Advanced | Frosted glass; Advanced |
-| Hidden | In the mini player and in full screen (G and F1 still work); the frosted glass row where the frost can never work | The frosted glass row where the frost can never work; Settings itself stays |
+| Rows | Glass, Strength; then Keyboard shortcuts (F1), Updates, Advanced | Glass, Strength; then Updates, Advanced |
+| Hidden | In the mini player and in full screen (G and F1 still work); Updates without an update service | Updates without an update service; Settings itself stays |
+
+Glass is a `Grid.settingRow` with a `Border.segments` of two `NoSegment` radio buttons, Frosted and Liquid:
+a click or Space chooses, the arrow keys move and choose, and Tab enters at the chosen one, which also
+takes focus when Settings opens. Strength is a `Grid.settingRow` with a `Slider.setting` from 0 to 100
+and its `TextBlock.reading`, the number or Off at 0; the whole row dims to 40 % while the glass is ruled
+out, and the reason line under it says why. Both are described under "Window backdrop". Updates is a
+`Button.row` with its state at the end in `CaptionFontSize` `TextSecondaryBrush` and an `Ellipse.badge`
+while an update waits; the gear then carries the same dot at its top right. A click or Enter closes
+Settings and opens the update window, which the update view owns.
 
 Advanced is the last row: a `NoDisclosureRow` toggle with a chevron at its end, collapsed each time
 Settings opens. Expanded, it shows one row, as tall as its swatches with 4 px above and below: the
@@ -229,63 +243,88 @@ succeeds. Keys typed in Settings go to its rows, never to the player's shortcuts
 
 ## Window backdrop
 
-An optional frosted glass shows the blurred windows and desktop behind a main window. It uses the
-system compositor through Avalonia's window transparency: acrylic on Windows 11 (build 22000 and
-later) and the behind-window effect view on macOS. There is no blur inside the app, no screen
+An optional glass shows the blurred windows and desktop behind a main window. It uses the system
+compositor through Avalonia's window transparency: acrylic on Windows 11 (build 22000 and later) and
+the behind-window effect view on macOS. There is no blur inside the app, no refraction, no screen
 capture and no animation; dialogs stay opaque.
 
-- Chrome takes the frost, content does not: the brand row, NoPlayer's control bar and playlist and
-  NoZip's toolbar and footer take `GlassBaseBrush`, the chrome colour at 82 % as in NoTools. The video canvas,
-  the file list, banners, cards, fields, menus, flyouts and tooltips keep their opaque surfaces, and
-  every state keeps its usual token on top of the tint. Text on chrome is `TextPrimaryBrush` or
-  `ChromeSecondaryBrush`, never `TextSecondaryBrush` or a status colour.
+- Chrome takes the glass, content does not. Frosted, the default style: the brand row, NoPlayer's
+  control bar and playlist and NoZip's toolbar and footer take `GlassBaseBrush`. Liquid: the control
+  bar and the playlist, or the toolbar and the footer, float as panes 8 px from the window's edges with
+  radius 12 and a 1 px `GlassRimBrush` edge, brighter at the top, while the glass shows; the brand row
+  and the ground around the panes are solid (`GlassField`, with a `SeparatorBrush` hairline at each
+  pane). NoPlayer's full screen keeps its flush strip. The video canvas, the file list, banners, cards,
+  fields, menus, flyouts and tooltips keep their opaque surfaces in both styles, and every state keeps
+  its usual token on top of the tint. Text on chrome is `TextPrimaryBrush` or `ChromeSecondaryBrush`,
+  never `TextSecondaryBrush` or a status colour. The liquid style is a look made of the same system
+  blur, panes and a static edge; it does not bend light the way macOS 26's Liquid Glass does.
+- Strength runs from 0, no glass, to 100, the default. The chrome colour keeps 1 − strength × 0.30 of
+  its opacity, as the NoTools sidebar: 82 % at 60, 70 % at 100. While the glass shows, the window
+  holds its own `GlassBaseBrush`, `ChromeSecondaryBrush` and `GlassAccentBrush`, deepened toward
+  `TextPrimaryBrush` just enough to keep 4.5:1 for chrome secondary text and 3:1 for the accent glyph of
+  a toggled button over a black or a white desktop right under the tint; without it they are removed
+  and the theme's brushes apply.
 - `WindowBackdrop.Attach(window, opaqueBackgroundKey, settings, policy)` in the window constructor
-  requests the blur and adds the `glass` class to the window only when the platform reports a blur
-  level. Styles under `:is(Window).glass` switch the chrome to the tints; a background they replace
-  must be set by a style, not locally.
-- Without frost the window is exactly the opaque design. That covers the switch turned off, full
+  requests the blur and adds the `glass` class to the window only when the strength is above 0 and the
+  platform reports a blur level; the `liquid` class follows the style alone. Styles under
+  `:is(Window).glass` switch the chrome to the tints and `:is(Window).liquid` to the panes; a property
+  they replace must be set by a style, not locally.
+- Without glass the window is exactly the opaque design, in either style. That covers strength 0, full
   screen, high contrast, Windows transparency effects turned off or macOS Reduce transparency turned
   on, energy saver or Low Power Mode, a remote session, Windows 10, and any platform that does not
   report a blur. On Windows it also covers a window shown by a software adapter. The adapter that
   drives the window's monitor decides, so a hardware GPU without outputs does not count, and the
   Microsoft Basic Render Driver (`0x1414:0x8C`) counts as software whatever its flags; there
   Avalonia still reports acrylic, but nothing behind the window shows. When the adapters cannot be
-  read, or none drives the monitor, the capability is unknown and the frost stays off as well. The
+  read, or none drives the monitor, the capability is unknown and the glass stays off as well. The
   adapters and their monitors are read once per process: moving the window to a monitor of another
   adapter applies at the next activation, and a newly connected monitor or adapter after a restart.
-  A hardware adapter only allows the request; it does not guarantee that the frost is visible or how
-  much it costs. Turning it off
-  removes the native effect (`Transparent` on Windows, `None` on macOS), and the fallback background
-  is the theme surface, never white.
-- The switch is the `NoSwitchRow` `FrostedGlassButton` in Settings, with the `FrostedGlassReason`
-  line under it; `BindSwitch(button, reason)` gives them their name, state and text. Both are hidden
-  where the frost can never work (Windows 10, a platform without blur). While a system setting turns
-  it off, the switch is disabled and the line, and the switch's help text for assistive technology,
-  say why. Unlike the NoTools spec, which follows the system setting only, the apps keep this switch
-  so a saved choice is never lost. The choice is on by default and saved per app in
-  `%LOCALAPPDATA%\<App>\settings.json` (key `frostedGlass`) only when it changes; the icon choice
-  is the `iconStyle` key of the same file (`simple`, `dot` or `pixel`; anything else reads as
-  `simple` and is left as it is). Saving one key keeps the others. While that file does not exist,
-  the app reads the file of its earlier names, `LarryPlayer` then `ClearPlayer` (NoZip: `LarryZip`
-  then `ClearArchive`): the first that exists counts, even when it cannot be read, and none of them
-  is ever changed or deleted. The first save starts from that file's keys, so a choice saved under
-  an earlier name is kept.
-  System settings are read at start, on activation, on theme or contrast changes and, on Windows, on
+  A hardware adapter only allows the request; it does not guarantee that the glass is visible or how
+  much it costs. Turning it off removes the native effect (`Transparent` on Windows, `None` on macOS),
+  and the fallback background is the theme surface, never white.
+- The controls are the Glass and Strength rows in Settings (`GlassFrostedChoice`, `GlassLiquidChoice`,
+  `GlassStrengthSlider`, `GlassStrengthReading`), with `FrostedGlassReason` and `GlassSaveError` under
+  them; `BindControls(frosted, liquid, strength, reading, reason, saveError)` gives them their names,
+  state and text. The slider shows a strength at once while it moves and keeps it when a drag ends,
+  0.6 s after the last key or click on the track, when Settings closes, or when the window closes.
+  While a system setting or the platform rules the glass out, the strength is disabled and the reason
+  line, and the slider's help text for assistive technology, say why; the style stays available,
+  since the liquid shapes need no blur. Unlike the NoTools spec, which follows the system setting only,
+  the apps keep both choices so a saved one is never lost. NoPlayer's G turns the glass off and back on
+  at the last strength kept (`Preferred`). The older switch (`BindSwitch`) keeps its behaviour.
+- Saving. Each app saves in `%LOCALAPPDATA%\<App>\settings.json`, only when a choice changes:
+  `glassIntensity` (a whole number from 0 to 100) together with `frostedGlass` (whether it is above 0,
+  which earlier versions read), and `glassStyle` (`frosted` or `liquid`). On load nothing is written:
+  a saved `glassIntensity` wins; without it an earlier `frostedGlass` of false reads as 0, and anything
+  else, including a new user, as 100; a missing or unknown `glassStyle` reads as frosted. Values that
+  cannot be used are left as they are. When a save fails, the saved strength or style shows again and
+  one `CaptionFontSize` `DangerBrush` line, "Couldn't save the glass setting", stays until a save
+  succeeds. The icon choice is the `iconStyle` key of the same file (`simple`, `dot` or `pixel`;
+  anything else reads as `simple` and is left as it is). Saving one key keeps the others. While that
+  file does not exist, the app reads the file of its earlier names, `LarryPlayer` then `ClearPlayer`
+  (NoZip: `LarryZip` then `ClearArchive`): the first that exists counts, even when it cannot be read,
+  and none of them is ever changed or deleted. The first save starts from that file's keys, so a
+  choice saved under an earlier name is kept.
+- System settings are read at start, on activation, on theme or contrast changes and, on Windows, on
   settings, power-saving and session messages; macOS picks up changes at the next activation. The
   native effect is requested only while the window is shown and not full screen; showing it again
-  requests the effect with the saved choice, a minimized window keeps its request, and a closed
-  window reads no more settings. The switch updates only when its state changes.
+  requests the effect with the saved choice, a minimized window keeps its request, and a closed window
+  reads no more settings. The controls update only when the state changes.
 
 | Key | Light | Dark |
 | --- | --- | --- |
-| `GlassBaseBrush` | `#D1E8E8EA` (82 %) | `#D1171717` (82 %) |
+| `GlassBaseBrush` | `#B3E8E8EA` (70 %, strength 100) | `#B3171717` (70 %) |
+| `GlassAccentBrush` | `#4A6076`, deepened on glass | `#9AB0C4`, deepened on glass |
+| `GlassRimBrush` | `#B3FFFFFF` to `#26FFFFFF`, top to bottom | `#2EFFFFFF` to `#0DFFFFFF` |
+| `SegmentSelectedBrush` | `#FFFFFF` | `#48484A` |
 
 In the worst case (a white backdrop behind a dark window, a black one behind a light window, alpha
-compositing in sRGB) text on the tint keeps 9.17 light and 9.15 dark, `ChromeSecondaryBrush` 4.75 and
-4.62, and the accent glyph of a toggled button 3.05 and 3.44 (5.03 and 4.93 under the pressed fill).
-`TextSecondaryBrush` would fall to 2.82 and 3.97, which is why chrome uses its own secondary tone.
-Accent text on a light tint over black stays below 4.5:1, so light frosted chrome carries accent only
-as glyphs.
+compositing in sRGB) text on the tint keeps 9.17 light and 9.15 dark at strength 60 and 6.67 and 5.90 at
+100. `ChromeSecondaryBrush` keeps 4.75 and 4.62 at 60 and is deepened to `#38383B` and `#D7D7DC` at 100
+(4.58 and 4.59). The accent glyph of a toggled button keeps 3.04 and 3.43 at 60 and is deepened to
+`#3C4C5C` and `#B9C7D6` at 100 (3.03 and 3.05). `TextSecondaryBrush` would fall to 2.82 and 3.97 at 60,
+which is why chrome uses its own secondary tone. Accent text on a light tint over black stays below
+4.5:1, so light glass chrome carries accent only as glyphs.
 
 ## Small windows
 
@@ -295,3 +334,5 @@ size. NoPlayer below 600 px uses 12 px edges and 28 px option buttons and hides 
 the mini player hides the brand row, Settings, speed, audio and subtitles, and playlist (their keys
 still work), and full screen hides the brand row as well. NoZip below 640 px hides the packed and
 modified columns, shortens the path and gives the overwrite option and the actions their own row.
+NoZip below 640 px also shows only the icons of New archive, Add files and Add folder, and hides Test
+(Ctrl+T and the list menu still test).

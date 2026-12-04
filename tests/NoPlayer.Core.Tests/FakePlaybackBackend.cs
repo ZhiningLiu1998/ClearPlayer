@@ -9,6 +9,7 @@ internal sealed class FakePlaybackBackend : IPlaybackBackend
     internal bool InsideCallback => _insideCallback;
     internal bool PlaySucceeds { get; set; } = true;
     internal bool ControlsSucceed { get; set; } = true;
+    internal bool DelaysAvailable { get; set; } = true;
     internal bool WaitForStopCallback { get; set; }
     internal bool ErrorOnStop { get; set; }
     internal int PlayCalls { get; private set; }
@@ -31,7 +32,7 @@ internal sealed class FakePlaybackBackend : IPlaybackBackend
     {
         OpenedPath = path;
         HasEnded = false;
-        State = State with { PositionMs = 0, Volume = 100, IsMuted = false, Rate = 1 };
+        State = State with { PositionMs = 0, Volume = 100, IsMuted = false, Rate = 1, AudioDelayMs = 0, SubtitleDelayMs = 0 };
     }
 
     public bool Play()
@@ -82,6 +83,20 @@ internal sealed class FakePlaybackBackend : IPlaybackBackend
         if (ControlsSucceed)
             State = State with { SubtitleTrackId = id };
         return ControlsSucceed;
+    }
+
+    public bool SetAudioDelay(long milliseconds)
+    {
+        if (DelaysAvailable)
+            State = State with { AudioDelayMs = milliseconds };
+        return DelaysAvailable;
+    }
+
+    public bool SetSubtitleDelay(long milliseconds)
+    {
+        if (DelaysAvailable)
+            State = State with { SubtitleDelayMs = milliseconds };
+        return DelaysAvailable;
     }
 
     public bool AddSubtitle(string path)

@@ -20,6 +20,13 @@ try {
         '--logger', 'trx', '--results-directory', "$EvidenceDirectory/test-results",
         '--blame-hang-timeout', '90s'
     )
+    if ($IsWindows) {
+        & "$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive `
+            -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot '../tests/UpdateInstaller.Tests.ps1') `
+            -OutputDirectory "$EvidenceDirectory/update-installer" 2>&1 |
+            Tee-Object -FilePath "$EvidenceDirectory/update-installer.log" | Out-Host
+        if ($LASTEXITCODE -ne 0) { throw 'The native update installer checks failed.' }
+    }
 } finally {
     Pop-Location
     $env:NOPLAYER_TEST_ARTIFACTS = $previousUiArtifacts

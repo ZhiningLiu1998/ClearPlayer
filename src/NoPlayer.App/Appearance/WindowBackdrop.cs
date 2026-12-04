@@ -1,12 +1,17 @@
+using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Security;
+using System.Text.Json.Nodes;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Platform;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using Microsoft.Win32;
 
@@ -33,6 +38,32 @@ public interface IBackdropSettings
     void Save(bool frostedGlass);
 }
 
+/// <summary>How the glass looks: frosted, the default, or liquid, whose chrome floats as panes over solid content.</summary>
+public enum GlassStyle
+{
+    Frosted,
+    Liquid
+}
+
+/// <summary>
+/// Stores the glass strength and style beside the on or off choice of <see cref="IBackdropSettings"/>. A store that has
+/// only the on or off choice still works: the strength is then 100 when on and 0 when off, and the style is not kept.
+/// </summary>
+public interface IGlassSettings : IBackdropSettings
+{
+    /// <summary>The saved strength, 0 to 100, or null when nothing usable is saved.</summary>
+    int? LoadIntensity();
+
+    /// <summary>Saves the strength; false when it could not be saved.</summary>
+    bool SaveIntensity(int intensity);
+
+    /// <summary>The saved style, or null when nothing usable is saved.</summary>
+    GlassStyle? LoadStyle();
+
+    /// <summary>Saves the style; false when it could not be saved.</summary>
+    bool SaveStyle(GlassStyle style);
+}
+
 /// <summary>Reads the system settings that allow or block the frosted backdrop.</summary>
 public interface IBackdropPolicy
 {
@@ -40,12 +71,15 @@ public interface IBackdropPolicy
 }
 
 /// <summary>
-/// Keeps the choice as "frostedGlass" in the app's settings file (<see cref="AppSettingsFile"/>), beside its other
-/// settings. Files of the app's earlier names are read only while the file does not exist and are never changed.
+/// Keeps the choices in the app's settings file (<see cref="AppSettingsFile"/>), beside its other settings: on or off as
+/// "frostedGlass", the strength as "glassIntensity" and the style as "glassStyle". Files of the app's earlier names are
+/// read only while the file does not exist and are never changed. A value that is missing or unusable is not rewritten.
 /// </summary>
-public sealed class BackdropSettingsFile : IBackdropSettings
+public sealed class BackdropSettingsFile : IGlassSettings
 {
     private const string Key = "frostedGlass";
+    private const string IntensityKey = "glassIntensity";
+    private const string StyleKey = "glassStyle";
     private readonly AppSettingsFile _file;
 
     public BackdropSettingsFile(AppSettingsFile file) => _file = file ?? throw new ArgumentNullException(nameof(file));
@@ -67,6 +101,29 @@ public sealed class BackdropSettingsFile : IBackdropSettings
 
     // When the file cannot be written, the choice still applies for this session.
     public void Save(bool frostedGlass) => _file.Write(Key, frostedGlass);
+
+    /// <summary>The saved whole number from 0 to 100; null for anything else, such as 101, 50.5 or "60".</summary>
+    public int? LoadIntensity() => _file.ReadInteger(IntensityKey) is int value and >= 0 and <= 100 ? value : null;
+
+    /// <summary>Saves the strength and, in the same write, whether the glass is on, which earlier versions read.</summary>
+    public bool SaveIntensity(int intensity)
+    {
+        intensity = Math.Clamp(intensity, 0, 100);
+        return _file.Write([
+            KeyValuePair.Create<string, JsonNode?>(IntensityKey, JsonValue.Create(intensity)),
+            KeyValuePair.Create<string, JsonNode?>(Key, JsonValue.Create(intensity > 0))
+        ]);
+    }
+
+    /// <summary>"frosted" or "liquid", exactly; null for anything else.</summary>
+    public GlassStyle? LoadStyle() => _file.ReadString(StyleKey) switch
+    {
+        "frosted" => GlassStyle.Frosted,
+        "liquid" => GlassStyle.Liquid,
+        _ => null
+    };
+
+    public bool SaveStyle(GlassStyle style) => _file.Write(StyleKey, style == GlassStyle.Liquid ? "liquid" : "frosted");
 }
 
 /// <summary>
@@ -371,16 +428,30 @@ public static class SystemBackdropPolicy
 }
 
 /// <summary>
-/// One native frosted backdrop per window, through Avalonia's window transparency: Windows 11 acrylic of
-/// the windows behind, or the macOS behind-window effect view. The window carries the "glass" class only
-/// while the platform reports a blur level. That report does not prove the blur is visible: a reported
-/// acrylic level can still draw black, which is why software graphics adapters are gated beforehand.
-/// The effect is requested only while the window is shown and not full screen; a closed window reads no
-/// more settings. <see cref="Changed"/> is raised only when what it reports changes.
+/// One native backdrop per window, through Avalonia's window transparency: Windows 11 acrylic of the windows behind,
+/// or the macOS behind-window effect view, at a strength from 0, none, to 100. The window carries the "glass" class
+/// only while the strength is above 0 and the platform reports a blur level. That report does not prove the blur is
+/// visible: a reported acrylic level can still draw black, which is why software graphics adapters are gated
+/// beforehand. The "liquid" class follows the style alone, with or without the blur. The effect is requested only
+/// while the window is shown and not full screen; a closed window reads no more settings.
+/// <see cref="Changed"/> is raised only when what it reports changes.
 /// </summary>
 public sealed class WindowBackdrop
 {
     public const string GlassClass = "glass";
+    public const string LiquidClass = "liquid";
+
+    /// <summary>The strength until the user chooses one, and what turning the glass on restores when none was kept.</summary>
+    public const int DefaultIntensity = 100;
+
+    // How much of the chrome's colour gives way to the backdrop at full strength, as on the NoTools sidebar: the colour
+    // keeps 82 % at strength 60 and 70 % at 100.
+    private const double ChromeClear = 0.30;
+    private const string TintKey = "GlassBaseBrush";
+    private const string ChromeSecondaryKey = "ChromeSecondaryBrush";
+    private const string AccentKey = "GlassAccentBrush";
+    private const string LegacyName = "Frosted glass";
+    private const string GlassName = "Glass";
 
     private static readonly IReadOnlyList<WindowTransparencyLevel> FrostLevels =
         [WindowTransparencyLevel.AcrylicBlur, WindowTransparencyLevel.Blur];
@@ -393,21 +464,33 @@ public sealed class WindowBackdrop
     private readonly Window _window;
     private readonly string _opaqueBackgroundKey;
     private readonly IBackdropSettings? _settings;
+    private readonly IGlassSettings? _glass;
     private readonly IBackdropPolicy _policy;
+    private readonly SolidColorBrush _tint = new(), _chromeSecondary = new(), _accent = new();
     private BackdropAvailability _system;
     private bool _refused;
-    private bool _preferred;
+    // The strength shown, the one last saved, and the one turning the glass on again restores.
+    private int _intensity;
+    private int _savedIntensity;
+    private int _lastOn = DefaultIntensity;
+    private GlassStyle _style;
+    private bool _saveFailed;
     private bool _active;
+    private bool _tinted;
     private IDisposable? _opaqueBackground;
     private bool _refreshQueued;
     private bool _closed;
-    private (BackdropAvailability Availability, bool Preferred, bool Active) _notified;
+    // Saves a strength the controls are still showing, before the window closes.
+    private Action? _commit;
+    private (BackdropAvailability Availability, bool Preferred, bool Active, int Intensity, GlassStyle Style, bool SaveFailed)
+        _notified;
 
     private WindowBackdrop(Window window, string opaqueBackgroundKey, IBackdropSettings? settings, IBackdropPolicy policy)
     {
         _window = window;
         _opaqueBackgroundKey = opaqueBackgroundKey;
         _settings = settings;
+        _glass = settings as IGlassSettings;
         _policy = policy;
     }
 
@@ -425,19 +508,75 @@ public sealed class WindowBackdrop
         return backdrop;
     }
 
-    /// <summary>The user's choice; true unless they turned the frost off. Setting it saves the choice.</summary>
+    /// <summary>
+    /// The user's choice: true while the strength is above 0. Turning it off saves 0; turning it on saves the last
+    /// strength above 0 that was kept, or <see cref="DefaultIntensity"/>.
+    /// </summary>
     public bool Preferred
     {
-        get => _preferred;
+        get => _intensity > 0;
         set
         {
-            if (_preferred == value)
+            if (value != Preferred)
+                SetIntensity(value ? _lastOn : 0);
+        }
+    }
+
+    /// <summary>The strength shown, 0 to 100; 0 is no glass.</summary>
+    public int Intensity => _intensity;
+
+    /// <summary>
+    /// Shows <paramref name="value"/>, clamped to 0 to 100, at once; with <paramref name="save"/> it is also kept. A
+    /// strength that is already saved is not written again. When the save fails, the saved strength shows again and
+    /// <see cref="SaveFailed"/> is set.
+    /// </summary>
+    public void SetIntensity(int value, bool save = true)
+    {
+        if (_closed)
+            return;
+        _intensity = Math.Clamp(value, 0, 100);
+        if (save && _intensity != _savedIntensity)
+        {
+            if (Store(_intensity))
+            {
+                _savedIntensity = _intensity;
+                if (_intensity > 0)
+                    _lastOn = _intensity;
+                _saveFailed = false;
+            }
+            else
+            {
+                _intensity = _savedIntensity;
+                _saveFailed = true;
+            }
+        }
+        Apply();
+    }
+
+    /// <summary>
+    /// How the glass looks. Setting it saves it; when that fails, the style stays as it was and <see cref="SaveFailed"/>
+    /// is set.
+    /// </summary>
+    public GlassStyle Style
+    {
+        get => _style;
+        set
+        {
+            if (_closed || value == _style)
                 return;
-            _preferred = value;
-            _settings?.Save(value);
+            if (_glass?.SaveStyle(value) == false)
+                _saveFailed = true;
+            else
+            {
+                _style = value;
+                _saveFailed = false;
+            }
             Apply();
         }
     }
+
+    /// <summary>The last strength or style chosen could not be saved; cleared by the next save that succeeds.</summary>
+    public bool SaveFailed => _saveFailed;
 
     public BackdropAvailability Availability =>
         _system != BackdropAvailability.Available ? _system
@@ -450,7 +589,10 @@ public sealed class WindowBackdrop
     /// </summary>
     public bool IsActive => _active;
 
-    /// <summary>Raised when <see cref="Availability"/>, <see cref="Preferred"/> or <see cref="IsActive"/> changes.</summary>
+    /// <summary>
+    /// Raised when <see cref="Availability"/>, <see cref="Preferred"/>, <see cref="IsActive"/>, <see cref="Intensity"/>,
+    /// <see cref="Style"/> or <see cref="SaveFailed"/> changes.
+    /// </summary>
     public event EventHandler? Changed;
 
     /// <summary>Reads the system settings again and applies them; nothing once the window is closed.</summary>
@@ -472,19 +614,19 @@ public sealed class WindowBackdrop
     {
         ArgumentNullException.ThrowIfNull(button);
         ArgumentNullException.ThrowIfNull(reason);
-        AutomationProperties.SetName(button, "Frosted glass");
+        AutomationProperties.SetName(button, LegacyName);
         button.Click += (_, _) => Preferred = button.IsChecked == true;
 
         void Sync()
         {
             var available = Availability == BackdropAvailability.Available;
-            var text = Describe();
+            var text = Describe(LegacyName);
             if (Availability == BackdropAvailability.Unsupported)
                 button.IsVisible = false;
             else
                 button.ClearValue(Visual.IsVisibleProperty);
             button.IsEnabled = available;
-            button.IsChecked = available && _preferred;
+            button.IsChecked = available && Preferred;
             AutomationProperties.SetHelpText(button, available ? null : text);
             reason.Text = available ? "" : text;
             reason.IsVisible = !available && Availability != BackdropAvailability.Unsupported;
@@ -494,9 +636,126 @@ public sealed class WindowBackdrop
         Sync();
     }
 
+    /// <summary>
+    /// Makes the glass controls. <paramref name="frosted"/> and <paramref name="liquid"/> choose the style: a click or
+    /// Space chooses, the arrow keys move between them and choose, and Tab enters at the chosen one.
+    /// <paramref name="strength"/>, 0 to 100, shows a strength at once while it moves; the strength is kept when a drag
+    /// ends, 0.6 s after the last key or click on the track, when the slider leaves the screen, such as when Settings
+    /// closes, or when the window closes. <paramref name="reading"/> shows
+    /// the strength, or Off at 0. While the system or the platform rules the glass out, including where it can never
+    /// work, the strength is disabled and <paramref name="reason"/> says why, in place and for assistive technology; the
+    /// style stays available, since the liquid shapes need no blur. <paramref name="saveError"/> shows while
+    /// <see cref="SaveFailed"/>. Visibility is left to the app.
+    /// </summary>
+    public void BindControls(RadioButton frosted, RadioButton liquid, Slider strength, TextBlock reading, TextBlock reason,
+        TextBlock saveError)
+    {
+        ArgumentNullException.ThrowIfNull(frosted);
+        ArgumentNullException.ThrowIfNull(liquid);
+        ArgumentNullException.ThrowIfNull(strength);
+        ArgumentNullException.ThrowIfNull(reading);
+        ArgumentNullException.ThrowIfNull(reason);
+        ArgumentNullException.ThrowIfNull(saveError);
+        AutomationProperties.SetName(strength, "Glass strength");
+        var syncing = false;
+        var dragging = false;
+        var pending = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(600) };
+
+        void Commit()
+        {
+            pending.Stop();
+            SetIntensity(_intensity);
+        }
+
+        _commit += Commit;
+        pending.Tick += (_, _) => Commit();
+        // Settings closing takes the slider off the screen: what it shows is kept at once, not 0.6 s later.
+        strength.DetachedFromVisualTree += (_, _) =>
+        {
+            dragging = false;
+            if (_intensity != _savedIntensity)
+                Commit();
+            else
+                pending.Stop();
+        };
+        strength.PropertyChanged += (_, e) =>
+        {
+            if (syncing || e.Property != RangeBase.ValueProperty)
+                return;
+            SetIntensity((int)Math.Round(strength.Value), save: false);
+            if (dragging)
+                return;
+            pending.Stop();
+            pending.Start();
+        };
+        strength.AddHandler(Thumb.DragStartedEvent, (_, _) =>
+        {
+            dragging = true;
+            pending.Stop();
+        }, RoutingStrategies.Bubble, handledEventsToo: true);
+        strength.AddHandler(Thumb.DragCompletedEvent, (_, _) =>
+        {
+            dragging = false;
+            Commit();
+        }, RoutingStrategies.Bubble, handledEventsToo: true);
+
+        foreach (var (choice, style, other) in new[] { (frosted, GlassStyle.Frosted, liquid), (liquid, GlassStyle.Liquid, frosted) })
+        {
+            choice.IsCheckedChanged += (_, _) =>
+            {
+                if (syncing || choice.IsChecked != true)
+                    return;
+                Style = style;
+                // A style that could not be saved is chosen again once the radio group has settled on this one.
+                if (_style != style)
+                    Dispatcher.UIThread.Post(Sync);
+            };
+            choice.KeyDown += (_, e) =>
+            {
+                if (e.KeyModifiers != KeyModifiers.None || e.Key is not (Key.Left or Key.Right or Key.Up or Key.Down))
+                    return;
+                other.IsChecked = true;
+                other.Focus(NavigationMethod.Directional);
+                e.Handled = true;
+            };
+        }
+
+        void Sync()
+        {
+            syncing = true;
+            try
+            {
+                var available = Availability == BackdropAvailability.Available;
+                var text = Describe(GlassName);
+                strength.IsEnabled = available;
+                if (strength.Value != _intensity)
+                    strength.Value = _intensity;
+                reading.Text = _intensity == 0 ? "Off" : _intensity.ToString(CultureInfo.InvariantCulture);
+                AutomationProperties.SetHelpText(strength, available ? null : text);
+                reason.Text = available ? "" : text;
+                reason.IsVisible = !available;
+                frosted.IsChecked = _style == GlassStyle.Frosted;
+                liquid.IsChecked = _style == GlassStyle.Liquid;
+                KeyboardNavigation.SetIsTabStop(frosted, _style == GlassStyle.Frosted);
+                KeyboardNavigation.SetIsTabStop(liquid, _style == GlassStyle.Liquid);
+                saveError.IsVisible = _saveFailed;
+            }
+            finally
+            {
+                syncing = false;
+            }
+        }
+
+        Changed += (_, _) => Sync();
+        Sync();
+    }
+
     private void Start()
     {
-        _preferred = _settings?.Load() ?? true;
+        _intensity = _savedIntensity = _glass?.LoadIntensity() ?? (_settings?.Load() == false ? 0 : DefaultIntensity);
+        if (_intensity > 0)
+            _lastOn = _intensity;
+        _style = _glass?.LoadStyle() ?? GlassStyle.Frosted;
         _opaqueBackground = _window.Bind(TemplatedControl.BackgroundProperty, _window.GetResourceObservable(_opaqueBackgroundKey));
         _window.Bind(TopLevel.TransparencyBackgroundFallbackProperty, _window.GetResourceObservable(_opaqueBackgroundKey));
 
@@ -508,6 +767,7 @@ public sealed class WindowBackdrop
                 OnActualLevelChanged();
         };
         _window.Activated += (_, _) => Refresh();
+        _window.ActualThemeVariantChanged += (_, _) => Tint();
         _window.Closed += (_, _) => Stop();
         if (_window.PlatformSettings is { } platform)
         {
@@ -560,8 +820,18 @@ public sealed class WindowBackdrop
     // Hidden and closed windows keep no native effect; showing requests it again. A minimized window keeps its
     // request: nothing measured shows that dropping it saves anything, and it avoids an unverified switch of the
     // chrome while the window is restored.
-    private bool Wanted => !_closed && _preferred && _system == BackdropAvailability.Available && _window.IsVisible
+    private bool Wanted => !_closed && _intensity > 0 && _system == BackdropAvailability.Available && _window.IsVisible
                            && _window.WindowState != WindowState.FullScreen;
+
+    // Keeps a strength: in the glass store when there is one, otherwise as the on or off choice when that changed.
+    private bool Store(int intensity)
+    {
+        if (_glass is not null)
+            return _glass.SaveIntensity(intensity);
+        if (intensity > 0 != _savedIntensity > 0)
+            _settings?.Save(intensity > 0);
+        return true;
+    }
 
     private void Apply()
     {
@@ -579,6 +849,7 @@ public sealed class WindowBackdrop
             SetGlass(false);
             _window.TransparencyLevelHint = OpaqueLevels;
         }
+        ShowStyle();
         NotifyIfChanged();
     }
 
@@ -588,14 +859,97 @@ public sealed class WindowBackdrop
             return;
         _refused = !IsFrost(_window.ActualTransparencyLevel);
         SetGlass(!_refused);
+        ShowStyle();
         NotifyIfChanged();
+    }
+
+    // The liquid shapes follow the style alone; their light edge shows only with the glass. Then the glass tones.
+    private void ShowStyle()
+    {
+        _window.Classes.Set(LiquidClass, _style == GlassStyle.Liquid);
+        Tint();
+    }
+
+    // While the glass shows: the chrome colour at the strength, and the tones drawn on it deepened just enough to keep
+    // their contrast over a black or a white desktop right under the glass, so nothing about the system material is
+    // assumed: 4.5:1 for chrome secondary text, 3:1 for the accent glyph of a toggled button. The window's own resources
+    // carry them; without the glass they are removed and the theme's brushes apply.
+    private void Tint()
+    {
+        var theme = _window.ActualThemeVariant;
+        if (!_active || ThemeColor("SurfaceBaseBrush", theme) is not { } chrome
+            || ThemeColor("TextPrimaryBrush", theme) is not { } text || ThemeColor(ChromeSecondaryKey, theme) is not { } secondary
+            || ThemeColor("AccentBrush", theme) is not { } accent || ThemeColor("FillSelectedBrush", theme) is not { } selected)
+        {
+            if (_tinted)
+            {
+                _window.Resources.Remove(TintKey);
+                _window.Resources.Remove(ChromeSecondaryKey);
+                _window.Resources.Remove(AccentKey);
+                _tinted = false;
+            }
+            return;
+        }
+        _tint.Color = Color.FromArgb((byte)Math.Round(255 * (1 - _intensity / 100.0 * ChromeClear)), chrome.R, chrome.G, chrome.B);
+        Color[] grounds = [Over(_tint.Color, Colors.Black), Over(_tint.Color, Colors.White)];
+        _chromeSecondary.Color = Legible(secondary, text, grounds, 4.5);
+        _accent.Color = Legible(accent, text, [Over(selected, grounds[0]), Over(selected, grounds[1])], 3);
+        if (_tinted)
+            return;
+        _window.Resources[TintKey] = _tint;
+        _window.Resources[ChromeSecondaryKey] = _chromeSecondary;
+        _window.Resources[AccentKey] = _accent;
+        _tinted = true;
+    }
+
+    // The theme's own colour, not this window's tinted one.
+    private static Color? ThemeColor(string key, ThemeVariant theme) =>
+        Application.Current is { } app && app.TryGetResource(key, theme, out var value) && value is ISolidColorBrush brush
+            ? brush.Color
+            : null;
+
+    private static Color Over(Color top, Color under)
+    {
+        var alpha = top.A / 255.0;
+        byte Mix(byte over, byte below) => (byte)Math.Round(below + (over - below) * alpha);
+        return Color.FromRgb(Mix(top.R, under.R), Mix(top.G, under.G), Mix(top.B, under.B));
+    }
+
+    // The tone, or the least step toward `toward` that reaches the ratio on every ground.
+    private static Color Legible(Color tone, Color toward, Color[] grounds, double ratio)
+    {
+        for (var step = 0; step < 20; step++)
+        {
+            var amount = step / 20.0;
+            byte Mix(byte from, byte to) => (byte)Math.Round(from + (to - from) * amount);
+            var candidate = Color.FromRgb(Mix(tone.R, toward.R), Mix(tone.G, toward.G), Mix(tone.B, toward.B));
+            if (grounds.All(ground => Contrast(candidate, ground) >= ratio))
+                return candidate;
+        }
+        return toward;
+    }
+
+    // WCAG 2 contrast and relative luminance.
+    private static double Contrast(Color first, Color second)
+    {
+        double a = Luminance(first), b = Luminance(second);
+        return (Math.Max(a, b) + 0.05) / (Math.Min(a, b) + 0.05);
+    }
+
+    private static double Luminance(Color color) =>
+        0.2126 * Channel(color.R) + 0.7152 * Channel(color.G) + 0.0722 * Channel(color.B);
+
+    private static double Channel(byte value)
+    {
+        var part = value / 255.0;
+        return part <= 0.03928 ? part / 12.92 : Math.Pow((part + 0.055) / 1.055, 2.4);
     }
 
     // Compares with the state last reported, not with the state on entry: a platform that reports the new level
     // synchronously, inside Apply, has already notified once.
     private void NotifyIfChanged()
     {
-        var state = (Availability, _preferred, _active);
+        var state = (Availability, Preferred, _active, _intensity, _style, _saveFailed);
         if (state == _notified)
             return;
         _notified = state;
@@ -604,6 +958,7 @@ public sealed class WindowBackdrop
 
     private void Stop()
     {
+        _commit?.Invoke();
         _closed = true;
         SetGlass(false);
         _window.TransparencyLevelHint = OpaqueLevels;
@@ -652,17 +1007,18 @@ public sealed class WindowBackdrop
     private static bool IsFrost(WindowTransparencyLevel level) =>
         level == WindowTransparencyLevel.AcrylicBlur || level == WindowTransparencyLevel.Blur;
 
-    private string Describe() => Availability switch
+    // The switch keeps its earlier name; the glass controls say Glass.
+    private string Describe(string name) => Availability switch
     {
-        BackdropAvailability.Available => "Frosted glass",
+        BackdropAvailability.Available => name,
         BackdropAvailability.Unsupported when OperatingSystem.IsWindows() && !OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000)
-            => "Frosted glass needs Windows 11",
-        BackdropAvailability.Unsupported => "Frosted glass isn't available on this system",
-        BackdropAvailability.HighContrast => "Frosted glass is off in high contrast",
-        BackdropAvailability.TransparencyOff when OperatingSystem.IsMacOS() => "Frosted glass is off because Reduce transparency is on",
-        BackdropAvailability.TransparencyOff => "Frosted glass is off because transparency effects are off",
-        BackdropAvailability.EnergySaver when OperatingSystem.IsMacOS() => "Frosted glass is off while Low Power Mode is on",
-        BackdropAvailability.EnergySaver => "Frosted glass is off while energy saver is on",
-        _ => "Frosted glass is off in a remote session"
+            => name + " needs Windows 11",
+        BackdropAvailability.Unsupported => name + " isn't available on this system",
+        BackdropAvailability.HighContrast => name + " is off in high contrast",
+        BackdropAvailability.TransparencyOff when OperatingSystem.IsMacOS() => name + " is off because Reduce transparency is on",
+        BackdropAvailability.TransparencyOff => name + " is off because transparency effects are off",
+        BackdropAvailability.EnergySaver when OperatingSystem.IsMacOS() => name + " is off while Low Power Mode is on",
+        BackdropAvailability.EnergySaver => name + " is off while energy saver is on",
+        _ => name + " is off in a remote session"
     };
 }

@@ -11,8 +11,8 @@ function Capture-SubtitleFrame {
     if ($position -notmatch '^\d+:\d{2}(:\d{2})?$') { throw "Could not read playback time: $position" }
     $seconds = 0
     foreach ($part in $position.Split(':')) { $seconds = $seconds * 60 + [int]$part }
-    if ($seconds -ge 59 -or (Find-VisibleAppControl 'PlayPauseButton').Current.Name -cne 'Pause') {
-        throw 'Subtitle rendering must be checked while the same 0–59 second cue is still playing.'
+    if ($seconds -ge 599 -or (Find-VisibleAppControl 'PlayPauseButton').Current.Name -cne 'Pause') {
+        throw 'Subtitle rendering must be checked while the same 0–599 second cue is still playing.'
     }
     Save-WindowImage $Name | Out-Null
     $image = [Drawing.Bitmap]::new((Join-Path $EvidenceDirectory "$Name.png"))

@@ -16,7 +16,7 @@ using Xunit;
 
 namespace NoPlayer.App.Tests;
 
-public sealed class MainWindowTests
+public sealed partial class MainWindowTests
 {
     [AvaloniaFact]
     public void ChangingAppearanceKeepsPlaybackTracksPositionAndPlaylist()
@@ -536,7 +536,7 @@ public sealed class MainWindowTests
 
         Click(button);
         var items = VisibleMenuItems(button);
-        Assert.Equal(new[] { "Audio", "English", "Commentary", "Subtitles", "Off", "English", "Add subtitle file…" },
+        Assert.Equal(new[] { "Audio", "English", "Commentary", "Subtitles", "Off", "English", "Add subtitle file…", "Adjust sync…" },
             items.Select(item => item.Header?.ToString()));
         Assert.Equal(ToggleState.On, MenuChoiceState(items, "Audio", "English"));
         Assert.Equal(ToggleState.Off, MenuChoiceState(items, "Audio", "Commentary"));
@@ -582,9 +582,9 @@ public sealed class MainWindowTests
     }
 
     [AvaloniaFact]
-    public void SettingsHoldsTheFrostedGlassSwitchAndTheShortcuts()
+    public void SettingsHoldsGlassControlsAndTheShortcuts()
     {
-        // A recoverable restriction keeps the switch visible even without a native compositor.
+        // A system restriction disables intensity while leaving the style choice available.
         using var session = new WindowSession(new RestrictedBackdropPolicy());
         session.Window.Width = session.Window.MinWidth;
         session.Window.Height = session.Window.MinHeight;
@@ -596,7 +596,8 @@ public sealed class MainWindowTests
         Click(button);
         var flyout = Assert.IsType<Flyout>(button.Flyout);
         Assert.True(flyout.IsOpen);
-        var frost = Control<ToggleButton>(session.Window, "FrostedGlassButton");
+        var frost = Control<Slider>(session.Window, "GlassStrengthSlider");
+        var style = Control<RadioButton>(session.Window, "GlassFrostedChoice");
         var reason = Control<TextBlock>(session.Window, "FrostedGlassReason");
         var shortcuts = Control<Button>(session.Window, "SettingsShortcutsButton");
         foreach (var row in new Avalonia.Controls.Control[] { frost, reason, shortcuts })
@@ -606,16 +607,15 @@ public sealed class MainWindowTests
                 $"{row.Name} is hidden in Settings.");
             Assert.True(row.Bounds.Width > 0 && row.Bounds.Height > 0, $"{row.Name} has no usable bounds.");
         }
-        Assert.Equal("Frosted glass", AutomationProperties.GetName(frost));
+        Assert.Equal("Glass strength", AutomationProperties.GetName(frost));
         Assert.Equal("Keyboard shortcuts", AutomationProperties.GetName(shortcuts));
         // Settings rows are 36 tall, as in the shared settings panels; menus and the playlist keep their own heights.
-        Assert.Equal(36, frost.Bounds.Height, 1);
         Assert.Equal(36, shortcuts.Bounds.Height, 1);
         Assert.Equal(36, Control<ToggleButton>(session.Window, "AdvancedButton").Bounds.Height, 1);
         Assert.False(frost.IsEnabled);
         Assert.Contains("contrast", reason.Text ?? "", StringComparison.OrdinalIgnoreCase);
-        // Opening moves focus to the first row that can take it; the disabled switch cannot.
-        Assert.True(shortcuts.IsFocused, "Opening Settings did not focus its first available row.");
+        Assert.True(style.IsEnabled);
+        Assert.True(style.IsFocused, "Opening Settings did not focus the selected glass style.");
         Assert.True(session.Window.Backdrop.Preferred);
         // On Windows the flyout is a window of its own; the headless host keeps it in the window's overlay.
         // Either way every row lies inside the surface that shows it.
@@ -817,7 +817,7 @@ public sealed class MainWindowTests
             using (var saved = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(path)))
             {
                 Assert.Equal("dot", saved.RootElement.GetProperty("iconStyle").GetString());
-                Assert.False(saved.RootElement.GetProperty("frostedGlass").GetBoolean());
+                Assert.Equal(0, saved.RootElement.GetProperty("glassIntensity").GetInt32());
             }
 
             var reopened = new AppSettingsFile(path);
@@ -869,7 +869,9 @@ public sealed class MainWindowTests
         var window = session.Window;
         var flyout = OpenSettings(window);
         Assert.True(flyout.IsOpen);
-        Assert.False(Control<StackPanel>(window, "FrostedGlassGroup").IsVisible);
+        Assert.True(Control<StackPanel>(window, "FrostedGlassGroup").IsVisible);
+        Assert.False(Control<Slider>(window, "GlassStrengthSlider").IsEnabled);
+        Assert.True(Control<RadioButton>(window, "GlassLiquidChoice").IsEnabled);
         var advanced = Control<ToggleButton>(window, "AdvancedButton");
         Assert.True(advanced.IsEffectivelyVisible);
         Click(advanced);
@@ -1283,11 +1285,13 @@ public sealed class MainWindowTests
         public MainWindow Window { get; }
 
         public WindowSession(IBackdropPolicy? backdropPolicy = null, IAppIconSettings? iconSettings = null,
-            IBackdropSettings? backdropSettings = null)
+            IBackdropSettings? backdropSettings = null, No.AppUpdates.IAppUpdateService? updates = null,
+            AppSettingsFile? playbackSettings = null)
         {
             System.IO.Directory.CreateDirectory(Directory);
             History = new PlaybackHistory(Path.Combine(Directory, "history.json"));
-            Window = new MainWindow(Engine, History, backdropSettings, backdropPolicy, iconSettings);
+            Window = new MainWindow(Engine, History, backdropSettings, backdropPolicy, iconSettings, updates,
+                playbackSettings);
             Window.Show();
             Flush();
         }

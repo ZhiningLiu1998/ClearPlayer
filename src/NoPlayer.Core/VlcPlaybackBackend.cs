@@ -9,6 +9,9 @@ internal sealed class VlcPlaybackBackend : IPlaybackBackend
     private readonly MediaPlayer _player;
     private int _hasPlayableStream;
     private int _errorReported;
+    private int _chapterTitle = int.MinValue;
+    private int _chapterCount = int.MinValue;
+    private IReadOnlyList<MediaChapter> _chapters = [];
 
     internal VlcPlaybackBackend(params string[] options)
     {
@@ -37,24 +40,32 @@ internal sealed class VlcPlaybackBackend : IPlaybackBackend
     public event EventHandler? StateChanged;
     public event EventHandler? PlaybackError;
 
-    public PlayerSnapshot ReadSnapshot() => new()
+    public PlayerSnapshot ReadSnapshot()
     {
-        IsPlaying = _player.IsPlaying,
-        PositionMs = HasEnded ? _player.Length : _player.Time,
-        DurationMs = _player.Length,
-        Volume = _player.Volume,
-        IsMuted = _player.Mute,
-        Rate = _player.Rate,
-        AudioTracks = Tracks(_player.AudioTrackDescription, "Audio"),
-        SubtitleTracks = Tracks(_player.SpuDescription, "Subtitle"),
-        AudioTrackId = _player.AudioTrack,
-        SubtitleTrackId = _player.Spu
-    };
+        var chapters = ReadChapters();
+        return new()
+        {
+            IsPlaying = _player.IsPlaying,
+            PositionMs = HasEnded ? _player.Length : _player.Time,
+            DurationMs = _player.Length,
+            Volume = _player.Volume,
+            IsMuted = _player.Mute,
+            Rate = _player.Rate,
+            AudioTracks = Tracks(_player.AudioTrackDescription, "Audio"),
+            SubtitleTracks = Tracks(_player.SpuDescription, "Subtitle"),
+            AudioTrackId = _player.AudioTrack,
+            SubtitleTrackId = _player.Spu,
+            Chapters = chapters,
+            ChapterIndex = chapters.Count == 0 ? -1 : _player.Chapter
+        };
+    }
 
     public void Open(string path)
     {
         Volatile.Write(ref _hasPlayableStream, 0);
         Volatile.Write(ref _errorReported, 0);
+        _chapterTitle = _chapterCount = int.MinValue;
+        _chapters = [];
         using var media = new Media(_libVlc, path, FromType.FromPath);
         _player.Media = media;
     }
@@ -71,6 +82,8 @@ internal sealed class VlcPlaybackBackend : IPlaybackBackend
     public void SetMuted(bool muted) => _player.Mute = muted;
     public bool SetRate(float rate) => _player.SetRate(rate) == 0;
     public bool SetAudioTrack(int id) => _player.SetAudioTrack(id);
+    public bool SetAudioDelay(long milliseconds) => _player.SetAudioDelay(milliseconds * 1000);
+    public bool SetSubtitleDelay(long milliseconds) => _player.SetSpuDelay(milliseconds * 1000);
     public bool SetSubtitleTrack(int id)
     {
         var previousId = _player.Spu;
@@ -99,6 +112,22 @@ internal sealed class VlcPlaybackBackend : IPlaybackBackend
         Array.AsReadOnly(tracks.Select(track => new MediaTrack(track.Id,
             track.Id == -1 ? "Off" : string.IsNullOrWhiteSpace(track.Name) ? $"{kind} {track.Id}" : track.Name))
             .ToArray());
+
+    private IReadOnlyList<MediaChapter> ReadChapters()
+    {
+        var title = _player.Title;
+        var count = _player.ChapterCount;
+        if (title == _chapterTitle && count == _chapterCount && (count <= 0 || _chapters.Count == count))
+            return _chapters;
+        _chapterTitle = title;
+        _chapterCount = count;
+        _chapters = count <= 0 ? [] : Array.AsReadOnly(_player.FullChapterDescriptions()
+            .Select((chapter, index) => new MediaChapter(index,
+                string.IsNullOrWhiteSpace(chapter.Name) ? $"Chapter {index + 1}" : chapter.Name.Trim(),
+                Math.Max(0, chapter.TimeOffset), Math.Max(0, chapter.Duration)))
+            .ToArray());
+        return _chapters;
+    }
 
     private void Changed(object? sender, EventArgs args) => StateChanged?.Invoke(this, EventArgs.Empty);
 
@@ -137,6 +166,8 @@ internal sealed class VlcPlaybackBackend : IPlaybackBackend
         _player.ESAdded += TrackAdded;
         _player.ESDeleted += Changed;
         _player.ESSelected += Changed;
+        _player.ChapterChanged += Changed;
+        _player.TitleChanged += Changed;
         _player.VolumeChanged += Changed;
         _player.Muted += Changed;
         _player.Unmuted += Changed;
@@ -156,6 +187,8 @@ internal sealed class VlcPlaybackBackend : IPlaybackBackend
         _player.ESAdded -= TrackAdded;
         _player.ESDeleted -= Changed;
         _player.ESSelected -= Changed;
+        _player.ChapterChanged -= Changed;
+        _player.TitleChanged -= Changed;
         _player.VolumeChanged -= Changed;
         _player.Muted -= Changed;
         _player.Unmuted -= Changed;

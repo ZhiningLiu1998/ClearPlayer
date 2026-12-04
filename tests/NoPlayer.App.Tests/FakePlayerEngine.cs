@@ -27,6 +27,10 @@ internal sealed class FakePlayerEngine : IPlayerEngine
             Path = path,
             IsPlaying = true,
             PositionMs = 0,
+            AudioDelayMs = Snapshot.Path == path ? Snapshot.AudioDelayMs : 0,
+            SubtitleDelayMs = Snapshot.Path == path ? Snapshot.SubtitleDelayMs : 0,
+            Chapters = [],
+            ChapterIndex = -1,
             DurationMs = 120_000,
             AudioTracks = [new(-1, "Off"), new(1, "English"), new(2, "Commentary")],
             SubtitleTracks = [new(-1, "Off"), new(3, "English")],
@@ -64,6 +68,8 @@ internal sealed class FakePlayerEngine : IPlayerEngine
     public void SetRate(float rate) => Update(Snapshot with { Rate = rate });
     public void SetAudioTrack(int id) => Update(Snapshot with { AudioTrackId = id });
     public void SetSubtitleTrack(int id) => Update(Snapshot with { SubtitleTrackId = id });
+    public void SetAudioDelay(long milliseconds) => Update(Snapshot with { AudioDelayMs = milliseconds });
+    public void SetSubtitleDelay(long milliseconds) => Update(Snapshot with { SubtitleDelayMs = milliseconds });
     public void AddSubtitle(string path) => SubtitlePaths.Add(path);
     public void Dispose() => DisposeCalls++;
 

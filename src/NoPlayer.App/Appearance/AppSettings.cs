@@ -46,16 +46,28 @@ public sealed class AppSettingsFile
     public string? ReadString(string key) =>
         Read()?[key] is JsonValue value && value.TryGetValue<string>(out var result) ? result : null;
 
+    /// <summary>The saved whole number, or null when the key is missing or holds anything else, such as 1.5 or "1".</summary>
+    public int? ReadInteger(string key) =>
+        Read()?[key] is JsonValue value && value.GetValueKind() == JsonValueKind.Number && value.TryGetValue<int>(out var result)
+            ? result : null;
+
     /// <summary>Saves one value and keeps the others; false when the file could not be written.</summary>
     public bool Write(string key, bool value) => Write(key, JsonValue.Create(value));
 
     /// <inheritdoc cref="Write(string, bool)" />
     public bool Write(string key, string value) => Write(key, JsonValue.Create(value));
 
-    private bool Write(string key, JsonNode? value)
+    /// <inheritdoc cref="Write(string, bool)" />
+    public bool Write(string key, int value) => Write(key, JsonValue.Create(value));
+
+    private bool Write(string key, JsonNode? value) => Write([KeyValuePair.Create(key, value)]);
+
+    /// <summary>Saves several values in one write and keeps the others; false when the file could not be written.</summary>
+    internal bool Write(IEnumerable<KeyValuePair<string, JsonNode?>> values)
     {
         var document = Read() ?? new JsonObject();
-        document[key] = value;
+        foreach (var (key, value) in values)
+            document[key] = value;
         var temporary = _path + ".tmp";
         try
         {

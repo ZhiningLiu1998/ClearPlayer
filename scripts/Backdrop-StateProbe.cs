@@ -11,7 +11,6 @@ using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
-using Avalonia.Controls.Primitives;
 using Avalonia.Media;
 using Avalonia.Threading;
 
@@ -26,6 +25,8 @@ internal static class BackdropStateProbe
             return 1;
         }
         var reportPath = Path.GetFullPath(args[1]);
+        var timer = Stopwatch.StartNew();
+        Console.WriteLine("Starting the packaged AppBuilder.");
         try
         {
             var app = Assembly.LoadFrom(Path.GetFullPath(args[0]));
@@ -34,6 +35,7 @@ internal static class BackdropStateProbe
                 ?? throw new InvalidOperationException("The package has no original AppBuilder entry point.");
             var builder = (AppBuilder)build.Invoke(null, null)!;
             builder.SetupWithClassicDesktopLifetime(Array.Empty<string>());
+            Console.WriteLine($"Application initialized after {timer.Elapsed.TotalSeconds:F2} seconds.");
             var lifetime = (ClassicDesktopStyleApplicationLifetime)Application.Current!.ApplicationLifetime!;
             var window = lifetime.MainWindow ?? throw new InvalidOperationException("The app created no main window.");
             if (args.Length == 4)
@@ -45,11 +47,12 @@ internal static class BackdropStateProbe
             {
                 try
                 {
+                    Console.WriteLine($"Reading the visible window after {timer.Elapsed.TotalSeconds:F2} seconds.");
                     var backdrop = window.GetType().GetProperty("Backdrop")?.GetValue(window)
                         ?? throw new InvalidOperationException("The main window exposes no backdrop state.");
                     object? Read(string property) => backdrop.GetType().GetProperty(property)?.GetValue(backdrop);
-                    var toggle = window.FindControl<ToggleButton>("FrostedGlassButton")
-                        ?? throw new InvalidOperationException("The window has no appearance switch.");
+                    var strength = window.FindControl<Slider>("GlassStrengthSlider")
+                        ?? throw new InvalidOperationException("The window has no glass-strength slider.");
                     var background = window.Background as ISolidColorBrush;
                     Write(reportPath, new
                     {
@@ -61,17 +64,20 @@ internal static class BackdropStateProbe
                         theme = window.ActualThemeVariant.ToString(),
                         availability = Read("Availability")?.ToString(),
                         preferred = Read("Preferred"),
+                        intensity = Read("Intensity"),
+                        style = Read("Style")?.ToString(),
                         isActive = Read("IsActive"),
                         glassClass = window.Classes.Contains("glass"),
+                        liquidClass = window.Classes.Contains("liquid"),
                         actualTransparency = window.ActualTransparencyLevel.ToString(),
                         requestedTransparency = window.TransparencyLevelHint.Select(level => level.ToString()).ToArray(),
                         requestsBlur = window.TransparencyLevelHint.Any(level =>
                             level == WindowTransparencyLevel.AcrylicBlur || level == WindowTransparencyLevel.Blur),
                         backgroundColor = background?.Color.ToString(),
                         backgroundAlpha = background?.Color.A,
-                        switchVisible = toggle.IsVisible,
-                        switchEnabled = toggle.IsEnabled,
-                        switchChecked = toggle.IsChecked
+                        strengthVisible = strength.IsVisible,
+                        strengthEnabled = strength.IsEnabled,
+                        strengthValue = strength.Value
                     });
                     window.Close();
                 }

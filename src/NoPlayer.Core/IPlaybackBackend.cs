@@ -19,5 +19,7 @@ internal interface IPlaybackBackend : IDisposable
     bool SetRate(float rate);
     bool SetAudioTrack(int id);
     bool SetSubtitleTrack(int id);
+    bool SetAudioDelay(long milliseconds);
+    bool SetSubtitleDelay(long milliseconds);
     bool AddSubtitle(string path);
 }

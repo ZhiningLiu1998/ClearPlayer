@@ -42,7 +42,7 @@ function Write-BackdropPreferenceFixture {
         (@{ frostedGlass = $Preferred } | ConvertTo-Json -Compress), [Text.UTF8Encoding]::new($false))
 }
 
-# The frosted-glass switch is a row in the Settings flyout. Each helper opens Settings, works on the switch and
+# The glass-strength slider is a row in the Settings flyout. Each helper opens Settings, uses the slider and
 # closes Settings again, so screenshots and pixel samples never include the flyout. Settings is looked up in
 # the main window; the open flyout is looked up there and among the process's other top-level windows.
 function Find-BackdropSettingsControl {
@@ -64,9 +64,9 @@ function Find-BackdropSettingsControl {
     return $null
 }
 
-function Find-BackdropToggle {
+function Find-BackdropStrength {
     param($AutomationRoot)
-    Find-BackdropSettingsControl $AutomationRoot 'FrostedGlassButton'
+    Find-BackdropSettingsControl $AutomationRoot 'GlassStrengthSlider'
 }
 
 function Get-BackdropFlyoutCount {
@@ -88,25 +88,25 @@ function Use-BackdropSettings {
     $invoke.Invoke()
     try {
         $openWait = [Diagnostics.Stopwatch]::StartNew()
-        $toggle = Find-BackdropToggle $AutomationRoot
+        $strength = Find-BackdropStrength $AutomationRoot
         # Both apps keep Advanced available when native blur is unsupported.
-        while ($null -eq $toggle -and
+        while ($null -eq $strength -and
                $null -eq (Find-BackdropSettingsControl $AutomationRoot 'SettingsShortcutsButton') -and
                $null -eq (Find-BackdropSettingsControl $AutomationRoot 'AdvancedButton')) {
             if ($openWait.Elapsed.TotalSeconds -gt 5) { throw 'Settings did not open.' }
             Start-Sleep -Milliseconds 50
-            $toggle = Find-BackdropToggle $AutomationRoot
+            $strength = Find-BackdropStrength $AutomationRoot
         }
-        return & $Action $toggle
+        return & $Action $strength
     } finally {
-        if ($null -ne (Find-BackdropToggle $AutomationRoot) -or
+        if ($null -ne (Find-BackdropStrength $AutomationRoot) -or
             $null -ne (Find-BackdropSettingsControl $AutomationRoot 'SettingsShortcutsButton') -or
             $null -ne (Find-BackdropSettingsControl $AutomationRoot 'AdvancedButton') -or
             (Get-BackdropFlyoutCount $AutomationRoot) -gt $flyoutsBefore) {
             $invoke.Invoke()
         }
         $closeWait = [Diagnostics.Stopwatch]::StartNew()
-        while ($null -ne (Find-BackdropToggle $AutomationRoot) -or
+        while ($null -ne (Find-BackdropStrength $AutomationRoot) -or
                $null -ne (Find-BackdropSettingsControl $AutomationRoot 'SettingsShortcutsButton') -or
                $null -ne (Find-BackdropSettingsControl $AutomationRoot 'AdvancedButton') -or
                (Get-BackdropFlyoutCount $AutomationRoot) -gt $flyoutsBefore) {
@@ -116,69 +116,70 @@ function Use-BackdropSettings {
     }
 }
 
-function Get-BackdropToggleState {
+function Get-BackdropEnabledPreference {
     param($AutomationRoot)
     Use-BackdropSettings $AutomationRoot {
-        param($toggle)
-        if ($null -eq $toggle) { throw 'The Frosted glass switch is missing from Settings.' }
-        $pattern = $toggle.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
-        $pattern.Current.ToggleState -eq [Windows.Automation.ToggleState]::On
+        param($strength)
+        if ($null -eq $strength) { throw 'The glass-strength slider is missing from Settings.' }
+        $pattern = $strength.GetCurrentPattern([Windows.Automation.RangeValuePattern]::Pattern)
+        $pattern.Current.Value -gt 0
     }
 }
 
 function Test-BackdropAvailable {
     param($AutomationRoot)
-    [bool](Use-BackdropSettings $AutomationRoot { param($toggle) $null -ne $toggle -and $toggle.Current.IsEnabled })
+    [bool](Use-BackdropSettings $AutomationRoot { param($strength) $null -ne $strength -and $strength.Current.IsEnabled })
 }
 
-function Test-BackdropSwitchPresent {
+function Test-BackdropStrengthPresent {
     param($AutomationRoot)
-    [bool](Use-BackdropSettings $AutomationRoot { param($toggle) $null -ne $toggle })
+    [bool](Use-BackdropSettings $AutomationRoot { param($strength) $null -ne $strength })
 }
 
-function Assert-BackdropSwitchAbsent {
+function Assert-BackdropStrengthUnavailable {
     param($AutomationRoot)
-    if (Test-BackdropSwitchPresent $AutomationRoot) {
-        throw 'UI Automation still exposes FrostedGlassButton on an unsupported renderer.'
+    if (-not (Test-BackdropStrengthPresent $AutomationRoot) -or (Test-BackdropAvailable $AutomationRoot)) {
+        throw 'An unsupported renderer must show a disabled glass-strength slider.'
     }
 }
 
-function Set-BackdropToggle {
+function Set-BackdropEnabledPreference {
     param($AutomationRoot, [bool] $Enabled)
     Use-BackdropSettings $AutomationRoot {
-        param($toggle)
-        if ($null -eq $toggle) { throw 'The Frosted glass switch is missing from Settings.' }
-        if (-not $toggle.Current.IsEnabled) { throw 'Frosted glass is unavailable on this desktop.' }
-        $pattern = $toggle.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
-        if (($pattern.Current.ToggleState -eq [Windows.Automation.ToggleState]::On) -ne $Enabled) { $pattern.Toggle() }
-        $toggleWait = [Diagnostics.Stopwatch]::StartNew()
-        while (($pattern.Current.ToggleState -eq [Windows.Automation.ToggleState]::On) -ne $Enabled) {
-            if ($toggleWait.Elapsed.TotalSeconds -gt 10) { throw 'The Frosted glass switch did not change state.' }
+        param($strength)
+        if ($null -eq $strength) { throw 'The glass-strength slider is missing from Settings.' }
+        if (-not $strength.Current.IsEnabled) { throw 'Glass is unavailable on this desktop.' }
+        $pattern = $strength.GetCurrentPattern([Windows.Automation.RangeValuePattern]::Pattern)
+        $value = if ($Enabled) { 100 } else { 0 }
+        $pattern.SetValue($value)
+        $strengthWait = [Diagnostics.Stopwatch]::StartNew()
+        while ($pattern.Current.Value -ne $value) {
+            if ($strengthWait.Elapsed.TotalSeconds -gt 10) { throw 'The glass strength did not change.' }
             Start-Sleep -Milliseconds 50
         }
     } | Out-Null
 }
 
-# Waits with Settings open until the switch reports the expected availability, then reads its state.
-function Wait-BackdropToggleEnabled {
+# Waits with Settings open until the slider reports the expected availability, then reads the saved choice.
+function Wait-BackdropStrengthEnabled {
     param($AutomationRoot, [bool] $Enabled, [string] $Failure)
     Use-BackdropSettings $AutomationRoot {
-        param($toggle)
-        if ($null -eq $toggle) { throw 'The Frosted glass switch is missing from Settings.' }
+        param($strength)
+        if ($null -eq $strength) { throw 'The glass-strength slider is missing from Settings.' }
         $policyWait = [Diagnostics.Stopwatch]::StartNew()
-        while ($toggle.Current.IsEnabled -ne $Enabled) {
+        while ($strength.Current.IsEnabled -ne $Enabled) {
             if ($policyWait.Elapsed.TotalSeconds -gt 10) { throw $Failure }
             Start-Sleep -Milliseconds 100
         }
-        $pattern = $toggle.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
-        $pattern.Current.ToggleState -eq [Windows.Automation.ToggleState]::On
+        $pattern = $strength.GetCurrentPattern([Windows.Automation.RangeValuePattern]::Pattern)
+        $pattern.Current.Value -gt 0
     }
 }
 
 function Test-BackdropTransparencyPreference {
     param([Diagnostics.Process] $ApplicationProcess, $AutomationRoot, [scriptblock] $CaptureWindow)
-    if ($env:GITHUB_ACTIONS -ne 'true') {
-        return [pscustomobject]@{ status = 'not-run'; reason = 'System preferences are changed only on disposable CI desktops.' }
+    if ($env:NO_TEST_DISPOSABLE_DESKTOP -ne '1') {
+        return [pscustomobject]@{ status = 'not-run'; reason = 'System preferences are changed only on explicitly enabled disposable test desktops.' }
     }
     if (-not (Test-BackdropAvailable $AutomationRoot)) {
         return [pscustomobject]@{ status = 'unverified'; reason = 'Native blur is unavailable before this check.' }
@@ -188,13 +189,14 @@ function Test-BackdropTransparencyPreference {
     $originalValue = if ($registryExisted) {
         (Get-Item -LiteralPath $registryPath).GetValue('EnableTransparency', $null)
     } else { $null }
-    $preferredBefore = Get-BackdropToggleState $AutomationRoot
+    $preferredBefore = Get-BackdropEnabledPreference $AutomationRoot
     try {
         if (-not $registryExisted) { New-Item -Path $registryPath -Force | Out-Null }
         New-ItemProperty -LiteralPath $registryPath -Name EnableTransparency -PropertyType DWord -Value 0 -Force | Out-Null
         [ClearBackdropFixture]::NotifySettingsChanged($ApplicationProcess.MainWindowHandle)
-        if (Wait-BackdropToggleEnabled $AutomationRoot $false 'The running app did not react to disabled system transparency.') {
-            throw 'The disabled switch still reports an active effect.'
+        $preferredWhileDisabled = Wait-BackdropStrengthEnabled $AutomationRoot $false 'The running app did not react to disabled system transparency.'
+        if ($preferredWhileDisabled -ne $preferredBefore) {
+            throw 'Disabling system transparency changed the saved strength.'
         }
         & $CaptureWindow 'system-transparency-off'
     } finally {
@@ -209,7 +211,7 @@ function Test-BackdropTransparencyPreference {
         }
         [ClearBackdropFixture]::NotifySettingsChanged($ApplicationProcess.MainWindowHandle)
     }
-    $preferredAfter = Wait-BackdropToggleEnabled $AutomationRoot $true 'Restoring system transparency did not restore switch availability.'
+    $preferredAfter = Wait-BackdropStrengthEnabled $AutomationRoot $true 'Restoring system transparency did not restore slider availability.'
     if ($preferredAfter -ne $preferredBefore) {
         throw 'A system policy change overwrote the saved appearance preference.'
     }
@@ -495,7 +497,7 @@ function Invoke-BackdropComparison {
             if ($result.nativeBackdropAvailable) {
                 & $SetPreference $enabled | Out-Null
                 if ([bool](& $ReadPreference) -ne $enabled) {
-                    throw 'The appearance preference did not match the switch state.'
+                    throw 'The appearance preference did not match the slider value.'
                 }
             }
             $result.nativeStates += [pscustomobject]@{

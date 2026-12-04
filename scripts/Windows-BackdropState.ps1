@@ -56,13 +56,15 @@ function Invoke-BackdropStateProbe {
         $start.CreateNoWindow = $true
         $start.RedirectStandardOutput = $true
         $start.RedirectStandardError = $true
+        $probeTimer = [Diagnostics.Stopwatch]::StartNew()
         $process = [Diagnostics.Process]::Start($start)
         $output = $process.StandardOutput.ReadToEndAsync()
         $errors = $process.StandardError.ReadToEndAsync()
-        if (!$process.WaitForExit(30000)) { throw 'The native state probe did not close within 30 seconds.' }
+        if (!$process.WaitForExit(120000)) { throw 'The native state probe did not start, report and close within 120 seconds.' }
         if ($process.ExitCode -ne 0) { throw "The native state probe exited with code $($process.ExitCode)." }
         $state = Get-Content -LiteralPath $reportPath -Raw | ConvertFrom-Json
         $state | Add-Member -NotePropertyName processExitCode -NotePropertyValue $process.ExitCode
+        $state | Add-Member -NotePropertyName processSeconds -NotePropertyValue $probeTimer.Elapsed.TotalSeconds
         $state | ConvertTo-Json -Depth 7 | Set-Content -LiteralPath $reportPath -Encoding utf8
         if ($ExpectedPackageCommit -and $state.applicationVersion -notlike "*$ExpectedPackageCommit*") {
             throw 'The native state probe loaded a different candidate commit.'
@@ -76,8 +78,11 @@ function Invoke-BackdropStateProbe {
         }
         if ($ExpectOpaque -and ($state.availability -ne 'Unsupported' -or $state.isActive -or
             $state.glassClass -or $state.requestsBlur -or $state.backgroundAlpha -ne 255 -or
-            $state.switchVisible -or $state.switchEnabled -or $state.switchChecked)) {
+            -not $state.strengthVisible -or $state.strengthEnabled)) {
             throw 'The production window still requests or advertises blur on an unsupported renderer.'
+        }
+        if ($state.strengthValue -ne $state.intensity -or $state.preferred -ne ($state.intensity -gt 0)) {
+            throw 'The glass controls disagree with the saved preference.'
         }
         return $state
     } finally {

@@ -1,5 +1,31 @@
 Set-StrictMode -Version Latest
 
+function Initialize-NativeAutomation {
+    $client = [Windows.Automation.AutomationElement].Assembly
+    $path = Join-Path ([IO.Path]::GetDirectoryName($client.Location)) 'UIAutomationClientsideProviders.dll'
+    if (-not (Test-Path -LiteralPath $path)) {
+        throw "The matching Windows UI Automation providers were not found at $path."
+    }
+    if (-not ('NativeAutomationBootstrap' -as [type])) {
+        # UIA's default-provider lookup needs a compiled caller, not a PowerShell dynamic frame.
+        Add-Type -ReferencedAssemblies @($client.Location, 'System.Runtime') -TypeDefinition @'
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Windows.Automation;
+public static class NativeAutomationBootstrap {
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static void Initialize(string path) {
+        var name = Assembly.LoadFrom(path).GetName();
+        // Registration also uses the assembly name as a case-sensitive namespace.
+        name.Name = "UIAutomationClientsideProviders";
+        ClientSettings.RegisterClientSideProviderAssembly(name);
+    }
+}
+'@
+    }
+    [NativeAutomationBootstrap]::Initialize($path)
+}
+
 function Initialize-WindowGeometryProbe {
     if (-not ('ClearWindowGeometryProbe' -as [type])) {
         Add-Type -Path (Join-Path $PSScriptRoot 'Window-GeometryProbe.cs')
@@ -99,6 +125,21 @@ function Wait-WindowVisualState {
             }
             'Maximized' { $geometry.Maximized -and -not $geometry.Minimized }
             'Minimized' { $geometry.Minimized }
+        }
+        if ($matched -and $Expected -ne 'Minimized') {
+            $root = [Windows.Automation.AutomationElement]::FromHandle($WindowHandle)
+            $condition = [Windows.Automation.PropertyCondition]::new(
+                [Windows.Automation.AutomationElement]::AutomationIdProperty, 'WindowCloseButton')
+            $close = $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $condition)
+            if ($null -ne $close) {
+                $right = if ($Expected -eq 'Maximized') {
+                    ([ClearWindowGeometryProbe]::WorkArea($WindowHandle)).Right
+                } else { $geometry.WindowBounds.Right }
+                # Native state can change before Avalonia lays out the caption at its new width.
+                $matched = -not $close.Current.IsOffscreen -and
+                    [Math]::Abs($close.Current.BoundingRectangle.Right - $right) -le
+                        [Math]::Ceiling(2 * $geometry.Dpi / 96.0)
+            }
         }
         if ($matched) { return }
         Start-Sleep -Milliseconds 100
@@ -249,6 +290,12 @@ function Test-NativeWindowDragging {
             $focusBefore = [Windows.Automation.AutomationElement]::FocusedElement
             $focusIdBefore = $focusBefore.GetRuntimeId() -join ','
             $dragBefore = [ClearWindowGeometryProbe]::Read($dragWindowHandle)
+            $expectedDeltas = @{
+                Left = if ($dragCase.hit -in @(2, 10, 13, 16)) { $dragCase.dx } else { 0 }
+                Right = if ($dragCase.hit -in @(2, 11, 14, 17)) { $dragCase.dx } else { 0 }
+                Top = if ($dragCase.hit -in @(2, 12, 13, 14)) { $dragCase.dy } else { 0 }
+                Bottom = if ($dragCase.hit -in @(2, 15, 16, 17)) { $dragCase.dy } else { 0 }
+            }
             $captureStep = if ($dragCase.hit -in @(11, 17)) {
                 [Action[int]]{
                     param($step)
@@ -257,9 +304,18 @@ function Test-NativeWindowDragging {
                         -Name "$step" -IncludeResizeArea
                 }
             } else { $null }
-            [ClearWindowGeometryProbe]::Drag($dragStart, $dragCase.dx, $dragCase.dy, $captureStep)
-            Start-Sleep -Milliseconds 250
-            $dragAfter = [ClearWindowGeometryProbe]::Read($dragWindowHandle)
+            [ClearWindowGeometryProbe]::Drag($dragStart, $dragCase.dx, $dragCase.dy, $captureStep, $true)
+            $settling = [Diagnostics.Stopwatch]::StartNew()
+            do {
+                $dragAfter = [ClearWindowGeometryProbe]::Read($dragWindowHandle)
+                $settled = $true
+                foreach ($axis in @('Left', 'Top', 'Right', 'Bottom')) {
+                    $actualDelta = $dragAfter.WindowBounds.$axis - $dragBefore.WindowBounds.$axis
+                    if ([Math]::Abs($actualDelta - $expectedDeltas[$axis]) -gt 3) { $settled = $false }
+                }
+                if ($settled) { break }
+                Start-Sleep -Milliseconds 50
+            } while ($settling.Elapsed.TotalSeconds -lt 3)
             $focusAfter = [Windows.Automation.AutomationElement]::FocusedElement
             $focusIdAfter = $focusAfter.GetRuntimeId() -join ','
             $caseResult = [ordered]@{
@@ -267,6 +323,7 @@ function Test-NativeWindowDragging {
                 pointerWindow = $pointerTarget.ToInt64(); ownedResizeStrip = $pointerTarget -ne $dragWindowHandle
                 dx = $dragCase.dx; dy = $dragCase.dy; before = $dragBefore; after = $dragAfter
                 focusBefore = $focusIdBefore; focusAfter = $focusIdAfter
+                settlingMilliseconds = $settling.Elapsed.TotalMilliseconds
             }
             $dragReport.cases += $caseResult
             if (-not $dragAfter.Foreground -or $focusIdBefore -cne $focusIdAfter) {
@@ -292,15 +349,7 @@ function Test-NativeWindowDragging {
             }
             & $CaptureWindow "window-drag-$($dragCase.name)" | Out-Null
             foreach ($axis in @('Left', 'Top', 'Right', 'Bottom')) {
-                $affected = switch ($axis) {
-                    'Left' { $dragCase.hit -in @(2, 10, 13, 16) }
-                    'Right' { $dragCase.hit -in @(2, 11, 14, 17) }
-                    'Top' { $dragCase.hit -in @(2, 12, 13, 14) }
-                    'Bottom' { $dragCase.hit -in @(2, 15, 16, 17) }
-                }
-                $expectedDelta = if (-not $affected) { 0 } elseif ($axis -in @('Left', 'Right')) {
-                    $dragCase.dx
-                } else { $dragCase.dy }
+                $expectedDelta = $expectedDeltas[$axis]
                 $actualDelta = $dragAfter.WindowBounds.$axis - $dragBefore.WindowBounds.$axis
                 if ([Math]::Abs($actualDelta - $expectedDelta) -gt 3) {
                     throw "Native $($dragCase.name) drag changed $axis by $actualDelta pixels; expected $expectedDelta."
@@ -602,11 +651,15 @@ function Get-AppCaptionControl {
     param($AutomationRoot, [string] $Id)
     $condition = [Windows.Automation.PropertyCondition]::new(
         [Windows.Automation.AutomationElement]::AutomationIdProperty, $Id)
-    $control = $AutomationRoot.FindFirst([Windows.Automation.TreeScope]::Descendants, $condition)
-    if ($null -eq $control -or $control.Current.IsOffscreen -or -not $control.Current.IsEnabled) {
-        throw "The usable caption control $Id was not found."
-    }
-    return $control
+    $waiting = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        $control = $AutomationRoot.FindFirst([Windows.Automation.TreeScope]::Descendants, $condition)
+        if ($null -ne $control -and -not $control.Current.IsOffscreen -and $control.Current.IsEnabled) {
+            return $control
+        }
+        Start-Sleep -Milliseconds 50
+    } while ($waiting.Elapsed.TotalSeconds -lt 5)
+    throw "The usable caption control $Id was not found."
 }
 
 function Click-AppCaptionControl {
@@ -678,7 +731,7 @@ function Close-NativeAppWindow {
                 param($step)
                 Save-NativeWindowFrame $handle $directory "$step"
             }
-            [ClearWindowGeometryProbe]::Drag($from, ($to.X - $from.X), ($to.Y - $from.Y), $capture)
+            [ClearWindowGeometryProbe]::Drag($from, ($to.X - $from.X), ($to.Y - $from.Y), $capture, $false)
             @{ gesture = $Gesture; from = $from; to = $to; rightEdgeHit = $hit } |
                 ConvertTo-Json -Depth 4 | Set-Content (Join-Path $directory 'gesture.json') -Encoding utf8
         }
@@ -827,33 +880,7 @@ function Get-AppCaptionHitAreas {
 
 function Compare-NativeHoverPixels {
     param([int[]] $Rest, [int[]] $Reference, [int[]] $Actual)
-    if ($Rest.Count -eq 0 -or $Rest.Count -ne $Reference.Count -or $Rest.Count -ne $Actual.Count) {
-        throw 'Hover comparison requires three equally sized, nonempty pixel samples.'
-    }
-    $changed = 0
-    $matched = 0
-    for ($index = 0; $index -lt $Rest.Count; $index++) {
-        $referenceChange = 0
-        $actualDifference = 0
-        foreach ($shift in @(0, 8, 16)) {
-            $expected = ($Reference[$index] -shr $shift) -band 255
-            $referenceChange = [Math]::Max($referenceChange,
-                [Math]::Abs($expected - (($Rest[$index] -shr $shift) -band 255)))
-            $actualDifference = [Math]::Max($actualDifference,
-                [Math]::Abs($expected - (($Actual[$index] -shr $shift) -band 255)))
-        }
-        if ($referenceChange -gt 2) {
-            $changed++
-            if ($actualDifference -le 2) { $matched++ }
-        }
-    }
-    $minimumChanged = [Math]::Max(12, [int][Math]::Ceiling($Rest.Count * 0.05))
-    $agreement = if ($changed -gt 0) { $matched / [double]$changed } else { 0 }
-    [pscustomobject]@{
-        sampledPixels = $Rest.Count; changedPixels = $changed; matchingPixels = $matched
-        minimumChangedPixels = $minimumChanged; agreement = $agreement
-        passed = $changed -ge $minimumChanged -and $agreement -ge 0.98
-    }
+    [ClearWindowGeometryProbe]::CompareHoverPixels($Rest, $Reference, $Actual)
 }
 
 function Read-NativeHoverPixels {
@@ -868,13 +895,30 @@ function Read-NativeHoverPixels {
             $bottom -gt $bitmap.Height -or $right -le $left -or $bottom -le $top) {
             throw "The hover sample lies outside its window capture: $ImagePath."
         }
-        $pixels = [Collections.Generic.List[int]]::new()
-        for ($y = $top; $y -lt $bottom; $y++) {
-            for ($x = $left; $x -lt $right; $x++) {
-                $pixels.Add($bitmap.GetPixel($x, $y).ToArgb())
+        $width = $right - $left
+        $height = $bottom - $top
+        $sample = $bitmap.Clone(
+            [Drawing.Rectangle]::new($left, $top, $width, $height),
+            [Drawing.Imaging.PixelFormat]::Format32bppArgb)
+        try {
+            $data = $sample.LockBits(
+                [Drawing.Rectangle]::new(0, 0, $width, $height),
+                [Drawing.Imaging.ImageLockMode]::ReadOnly,
+                [Drawing.Imaging.PixelFormat]::Format32bppArgb)
+            try {
+                $pixels = [int[]]::new($width * $height)
+                for ($row = 0; $row -lt $height; $row++) {
+                    [Runtime.InteropServices.Marshal]::Copy(
+                        [IntPtr]::Add($data.Scan0, $row * $data.Stride),
+                        $pixels, $row * $width, $width)
+                }
+                return ,$pixels
+            } finally {
+                $sample.UnlockBits($data)
             }
+        } finally {
+            $sample.Dispose()
         }
-        return ,$pixels.ToArray()
     } finally {
         $bitmap.Dispose()
     }
@@ -904,7 +948,8 @@ function Test-NativeCaptionHoverTransitions {
     $record = [ordered]@{
         status = 'running'
         input = 'Real pointer moves from each non-client caption button onto a client control, then stays still.'
-        pixelRule = 'At least 5% (minimum 12) of the inset control pixels must change on hover; at least 98% must match the within-control hover reference within 2 RGB levels.'
+        pixelRule = 'Without further pointer input, poll for up to 3 seconds, allowing the last capture to finish. At least 5% (minimum 12) of the inset pixels must change; at least 98% must match the hover reference within 2 RGB levels. Capture and comparison time is included in elapsedMs.'
+        references = [Collections.Generic.List[object]]::new()
         cases = [Collections.Generic.List[object]]::new()
     }
     $directory = Join-Path $EvidenceDirectory "caption-hover-transitions/$Label"
@@ -933,9 +978,22 @@ function Test-NativeCaptionHoverTransitions {
             [ClearWindowGeometryProbe]::MovePointer($nearby)
             Start-Sleep -Milliseconds 150
             [ClearWindowGeometryProbe]::MovePointer($point)
-            Start-Sleep -Milliseconds 250
-            Save-NativeWindowFrame $handle $targetDirectory 'reference'
-            $reference = Read-NativeHoverPixels (Join-Path $targetDirectory 'reference.png') $bounds $geometry.WindowBounds
+            $referenceWaiting = [Diagnostics.Stopwatch]::StartNew()
+            $referenceSamples = [Collections.Generic.List[object]]::new()
+            do {
+                Start-Sleep -Milliseconds 100
+                $referenceName = if ($referenceSamples.Count -eq 0) { 'reference' } else { "reference-settle-$($referenceSamples.Count)" }
+                Save-NativeWindowFrame $handle $targetDirectory $referenceName
+                $reference = Read-NativeHoverPixels (Join-Path $targetDirectory "$referenceName.png") $bounds $geometry.WindowBounds
+                $contrast = Compare-NativeHoverPixels $rest $reference $reference
+                $referenceSamples.Add(@{
+                    elapsedMs = $referenceWaiting.ElapsedMilliseconds
+                    image = "$referenceName.png"; pixels = $contrast
+                })
+                if ($contrast.passed -or $referenceWaiting.Elapsed.TotalSeconds -ge 3) { break }
+            } while ($true)
+            $record.references.Add(@{ target = $target.id; samples = @($referenceSamples.ToArray()) })
+            if (-not $contrast.passed) { throw "No visible hover reference was captured for $($target.id)." }
             foreach ($sourceId in @('WindowMaximizeButton', 'WindowMinimizeButton')) {
                 $sourceBounds = (Get-AppCaptionControl $root $sourceId).Current.BoundingRectangle
                 $source = [ClearWindowGeometryProbe+Point]::new()
@@ -947,13 +1005,21 @@ function Test-NativeCaptionHoverTransitions {
                     Start-Sleep -Milliseconds 180
                     Save-NativeWindowFrame $handle $targetDirectory "$name-source"
                     [ClearWindowGeometryProbe]::MovePointer($point)
+                    $settling = [Diagnostics.Stopwatch]::StartNew()
                     Start-Sleep -Milliseconds 250
-                    Save-NativeWindowFrame $handle $targetDirectory $name
-                    $actual = Read-NativeHoverPixels (Join-Path $targetDirectory "$name.png") $bounds $geometry.WindowBounds
-                    $comparison = Compare-NativeHoverPixels $rest $reference $actual
+                    $samples = [Collections.Generic.List[object]]::new()
+                    do {
+                        $sampleName = if ($samples.Count -eq 0) { $name } else { "$name-settle-$($samples.Count)" }
+                        Save-NativeWindowFrame $handle $targetDirectory $sampleName
+                        $actual = Read-NativeHoverPixels (Join-Path $targetDirectory "$sampleName.png") $bounds $geometry.WindowBounds
+                        $comparison = Compare-NativeHoverPixels $rest $reference $actual
+                        $samples.Add(@{ elapsedMs = $settling.ElapsedMilliseconds; image = "$sampleName.png"; pixels = $comparison })
+                        if ($comparison.passed -or $settling.Elapsed.TotalSeconds -ge 3) { break }
+                        Start-Sleep -Milliseconds 100
+                    } while ($true)
                     $record.cases.Add(@{
                         source = $sourceId; target = $target.id; attempt = $attempt
-                        from = $source; to = $point; pixels = $comparison
+                        from = $source; to = $point; pixels = $comparison; samples = @($samples.ToArray())
                     })
                 }
             }
@@ -1143,11 +1209,17 @@ function Test-NativeCaptionActions {
         $buttonCondition = [Windows.Automation.PropertyCondition]::new(
             [Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
         $appName = $ApplicationProcess.ProcessName
-        $buttons = @($taskbar.FindAll([Windows.Automation.TreeScope]::Descendants, $buttonCondition) |
-            Where-Object {
-                -not $_.Current.IsOffscreen -and
-                $_.Current.Name -match ('\b' + [regex]::Escape($appName) + '\b')
-            })
+        $taskbarWaiting = [Diagnostics.Stopwatch]::StartNew()
+        do {
+            $visibleButtons = @($taskbar.FindAll([Windows.Automation.TreeScope]::Descendants, $buttonCondition) |
+                Where-Object { -not $_.Current.IsOffscreen })
+            $buttons = @($visibleButtons |
+                Where-Object { $_.Current.Name -match ('\b' + [regex]::Escape($appName) + '\b') })
+            if ($buttons.Count -eq 1) { break }
+            Start-Sleep -Milliseconds 100
+        } while ($taskbarWaiting.Elapsed.TotalSeconds -lt 5)
+        $record['taskbarLookupMilliseconds'] = $taskbarWaiting.Elapsed.TotalMilliseconds
+        $record['visibleTaskbarButtons'] = @($visibleButtons | ForEach-Object { $_.Current.Name })
         if ($buttons.Count -ne 1) {
             throw "Expected one taskbar button belonging to $appName, found $($buttons.Count)."
         }

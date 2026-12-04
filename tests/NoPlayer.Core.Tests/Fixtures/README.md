@@ -49,3 +49,24 @@ ffmpeg -hide_banner -loglevel error -f lavfi -i color=black:size=320x180:rate=10
   -sc_threshold 0 -movflags +faststart \
   tests/NoPlayer.Core.Tests/Fixtures/subtitle-background.mp4
 ```
+
+## Chapters
+
+`chapters.mkv` is the original `playback.mp4` from
+[`NoPlayer.App.Tests/Fixtures`](../../NoPlayer.App.Tests/Fixtures/README.md), copied into Matroska without
+re-encoding, with the two chapters in `chapters.ffmetadata`: “Opening” from 0 to 8 seconds and “第二章”
+from 8 to 24 seconds. The second title is not ASCII, so the test sees whether titles reach the player intact.
+
+`VlcIntegrationTests.ChaptersExposeRealTitlesAndSeekWithoutLeakingIntoTheNextFile` plays the file through
+LibVLC and requires both titles and the second chapter's start at 8 seconds. Seeking to that start must make
+the second chapter current, and the next file opened must report no chapters. Other containers, nested
+chapters and chapter editions are not covered.
+
+Regenerate it from the repository root:
+
+```sh
+ffmpeg -hide_banner -loglevel error -i tests/NoPlayer.App.Tests/Fixtures/playback.mp4 \
+  -f ffmetadata -i tests/NoPlayer.Core.Tests/Fixtures/chapters.ffmetadata \
+  -map_metadata 1 -map_chapters 1 -c copy -threads 1 \
+  tests/NoPlayer.Core.Tests/Fixtures/chapters.mkv
+```

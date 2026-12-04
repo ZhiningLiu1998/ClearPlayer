@@ -147,6 +147,9 @@ public static class WindowCorners
         /// <summary>The template's root, whose margin keeps a maximized frame on screen.</summary>
         public Panel? Root { get; private set; }
 
+        /// <summary>The title bar, whose laid-out bottom is where Close ends.</summary>
+        public Control? TitleBar { get; private set; }
+
         public void RequestSystemRounding()
         {
             if (window.TryGetPlatformHandle() is not { HandleDescriptor: "HWND", Handle: var hwnd } || hwnd == IntPtr.Zero)
@@ -168,6 +171,7 @@ public static class WindowCorners
             {
                 Frame = e.NameScope.Find<Border>("PART_Frame");
                 Root = e.NameScope.Find<Panel>("PART_Root");
+                TitleBar = e.NameScope.Find<Control>("PART_TitleBar");
                 e.NameScope.Find<CaptionButtons>("PART_CaptionButtons")?.Attach(window);
                 if (e.NameScope.Find<Image>("PART_Icon") is { } icon)
                 {
@@ -356,9 +360,21 @@ public static class WindowCorners
             bool topRows = y < r.Top + top;
             bool edgeZone = !topRows && (x < r.Left + side || x >= r.Right - side || y >= r.Bottom - side);
             // Below the title bar only the edge zones change; Close sits in the title bar.
-            if (!edgeZone && y >= r.Top + Math.Ceiling(TitleBarHeight * _window.RenderScaling))
+            if (!edgeZone && y >= r.Top + TitleBarBottom())
                 return null;
             return HitTestRestoredFrame(_window, _window.PointToClient(new PixelPoint(x, y)), topRows, edgeZone);
+        }
+
+        // Where the title bar ends, in device pixels below the window's top. Layout rounding can put it a pixel below
+        // 32 × scaling: at 150 % the 1-unit hairline takes 2 px and the 31-unit bar 47, so Close's last row is 48 px
+        // down, where 32 × 1.5 already ended. The laid-out bar decides, rounded up; the visual under the point then
+        // decides what that row answers.
+        private double TitleBarBottom()
+        {
+            if (_outline.TitleBar is { IsEffectivelyVisible: true } bar
+                && bar.TranslatePoint(new Point(0, bar.Bounds.Height), _window) is { } bottom)
+                return Math.Ceiling(bottom.Y * _window.RenderScaling);
+            return Math.Ceiling(TitleBarHeight * _window.RenderScaling) + 1;
         }
 
         private void Place()

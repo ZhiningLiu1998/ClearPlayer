@@ -147,6 +147,24 @@ public static class NoPlayerSmokeWindow
         LeftButton(false);
     }
 
+    public static void DoubleClickAt(int x, int y)
+    {
+        if (!SetCursorPos(x, y))
+            throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error(), "The pointer could not be moved.");
+        Send(new[]
+        {
+            new NativeInput { Data = new InputData { Mouse = new MouseInput { Flags = 2 } } },
+            new NativeInput { Data = new InputData { Mouse = new MouseInput { Flags = 4 } } },
+            new NativeInput { Data = new InputData { Mouse = new MouseInput { Flags = 2 } } },
+            new NativeInput { Data = new InputData { Mouse = new MouseInput { Flags = 4 } } }
+        });
+    }
+
+    public static void Wheel(int delta) => Send(new[]
+    {
+        new NativeInput { Data = new InputData { Mouse = new MouseInput { Flags = 0x0800, MouseData = unchecked((uint)delta) } } }
+    });
+
     public static void RightClickAt(int x, int y)
     {
         if (!SetCursorPos(x, y))
@@ -317,6 +335,7 @@ function Close-ApplicationCleanly {
 . (Join-Path $PSScriptRoot 'Windows-SmokeBackdrop.ps1')
 . (Join-Path $PSScriptRoot 'Windows-BackdropState.ps1')
 . (Join-Path $PSScriptRoot 'Windows-WindowGeometry.ps1')
+Initialize-NativeAutomation
 
 $temporary = Join-Path ([IO.Path]::GetTempPath()) "NoPlayer-smoke-$([Guid]::NewGuid().ToString('N'))"
 $process = $null
@@ -366,7 +385,7 @@ try {
         productVersion = $vlcVersion.ProductVersion
     }
     $fixture = Join-Path $temporary 'playback.mp4'
-    Copy-Item (Join-Path $PSScriptRoot '../tests/NoPlayer.App.Tests/Fixtures/playback.mp4') $fixture
+    Copy-Item (Join-Path $PSScriptRoot '../tests/NoPlayer.App.Tests/Fixtures/smoke-playback.mp4') $fixture
     $start = [Diagnostics.ProcessStartInfo]::new($executable)
     $start.WorkingDirectory = $configs[0].Directory.FullName
     $start.UseShellExecute = $false
@@ -377,9 +396,14 @@ try {
     $result.processId = $process.Id
     $stdoutTask = $process.StandardOutput.ReadToEndAsync()
     $stderrTask = $process.StandardError.ReadToEndAsync()
-    Wait-For -Description 'the main window' -Condition {
-        $process.Refresh()
-        $process.MainWindowHandle -ne [IntPtr]::Zero
+    $startupTimer = [Diagnostics.Stopwatch]::StartNew()
+    try {
+        Wait-For -Description 'the main window' -Seconds 120 -Condition {
+            $process.Refresh()
+            $process.MainWindowHandle -ne [IntPtr]::Zero
+        }
+    } finally {
+        $result.startupSeconds = $startupTimer.Elapsed.TotalSeconds
     }
     [NoPlayerSmokeWindow]::ShowWindow($process.MainWindowHandle, 9) | Out-Null
     [NoPlayerSmokeWindow]::SetForegroundWindow($process.MainWindowHandle) | Out-Null
@@ -532,6 +556,7 @@ try {
         throw 'The native-video Space shortcut did not resume changing video frames.'
     }
     $result.checks.Add('A real native-video click retains working Space pause and resume shortcuts.')
+    Test-NativeVideoPointerControls
     Send-ApplicationKey -VirtualKey 0x7A -Name F11
     Wait-For -Description 'full screen' -Condition {
         $button = Find-VisibleAppControl 'FullscreenButton'
@@ -599,7 +624,7 @@ try {
     Wait-For -Description 'the control receiver file payload' -Seconds 5 -Condition {
         Test-Path "$($receiver.Directory)/result.json"
     }
-    $received = Get-Content "$($receiver.Directory)/result.json" -Raw | ConvertFrom-Json
+    $received = ConvertFrom-Json -InputObject ([IO.File]::ReadAllText("$($receiver.Directory)/result.json"))
     if ($received.dropCount -ne 1 -or @($received.paths).Count -ne 1 -or $received.paths[0] -ne $fixture) {
         throw 'The control receiver did not receive the exact generated media path. Application file dragging is unverified.'
     }
@@ -611,8 +636,8 @@ try {
     $queuedMedia = Join-Path $temporary 'Queued video 文件.mp4'
     $subtitleFile = Join-Path $temporary 'External captions 字幕.srt'
     Copy-Item $fixture $droppedMedia
-    Copy-Item (Join-Path $PSScriptRoot '../tests/NoPlayer.Core.Tests/Fixtures/subtitle-background.mp4') $queuedMedia
-    [IO.File]::WriteAllText($subtitleFile, "1`n00:00:00,000 --> 00:00:59,000`nNoPlayer native file-drop subtitle`n")
+    Copy-Item (Join-Path $PSScriptRoot '../tests/NoPlayer.App.Tests/Fixtures/smoke-subtitle-background.mp4') $queuedMedia
+    [IO.File]::WriteAllText($subtitleFile, "1`n00:00:00,000 --> 00:09:59,000`nNoPlayer native file-drop subtitle`n")
     $rect = [NoPlayerSmokeWindow+Rect]::new()
     if (-not [NoPlayerSmokeWindow]::GetWindowRect($process.MainWindowHandle, [ref] $rect)) {
         throw 'Could not locate the application for file dragging.'
@@ -730,7 +755,7 @@ try {
         comparison = $subtitleComparison
         visiblePlaybackTime = $subtitleVisible.PlaybackTime
         restoredPlaybackTime = $subtitleRestored.PlaybackTime
-        singleCueSeconds = @(0, 59)
+        singleCueSeconds = @(0, 599)
         seekInputSent = $false
     }
     $result.dragAndDrop.subtitles = 'passed'

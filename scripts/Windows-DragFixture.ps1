@@ -75,6 +75,7 @@ if ($Mode -eq 'Send') {
             $result.nativeDragStarted = $true
             $result.paths = @($MediaPath)
             Write-DragEvidence 'events.json' $result
+            [IO.File]::WriteAllText((Join-Path $EvidenceDirectory 'drag-started'), '')
             $result.effect = $surface.DoDragDrop($data, [Windows.Forms.DragDropEffects]::Copy).ToString()
         } catch {
             $result.error = $_.ToString()
@@ -128,5 +129,6 @@ try {
     $result.finishedUtc = [DateTimeOffset]::UtcNow.ToString('o')
     Write-DragEvidence 'result.json' $result
     $form.Dispose()
+    [IO.File]::WriteAllText((Join-Path $EvidenceDirectory 'finished'), '')
 }
 if ($result.effect -ne 'Copy' -or $null -ne $result.error) { exit 1 }

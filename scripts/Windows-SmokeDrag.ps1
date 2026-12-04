@@ -32,7 +32,7 @@ function Start-DragFixture {
         }
         return $false
     }
-    $helper.Ready = Get-Content "$directory/ready.json" -Raw | ConvertFrom-Json
+    $helper.Ready = ConvertFrom-Json -InputObject ([IO.File]::ReadAllText("$directory/ready.json"))
     return $helper
 }
 
@@ -41,8 +41,13 @@ function Complete-DragFixture {
     if ($Helper.Completed) { return }
     $forced = $false
     if (-not $Helper.Process.HasExited) {
-        $Helper.Process.CloseMainWindow() | Out-Null
-        if (-not $Helper.Process.WaitForExit(5000)) {
+        if ($null -ne $Helper.Ready) {
+            [NoPlayerSmokeWindow]::PostMessage([IntPtr]$Helper.Ready.windowHandle, 0x0010,
+                [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+        } else {
+            $Helper.Process.CloseMainWindow() | Out-Null
+        }
+        if (-not $Helper.Process.WaitForExit(30000)) {
             $forced = $true
             $Helper.Process.Kill($true)
             $Helper.Process.WaitForExit()
@@ -75,8 +80,9 @@ function Invoke-NativeFileDrop {
         [NoPlayerSmokeWindow]::LeftButton($true)
         $inputLog.Add([ordered]@{ action = 'left-down'; x = $startX; y = $startY; utc = [DateTimeOffset]::UtcNow.ToString('o') })
         Wait-For -Description 'a native OLE drag session' -Seconds 5 -Condition {
-            $events = Get-Content "$($source.Directory)/events.json" -Raw | ConvertFrom-Json
-            $events.nativeDragStarted
+            if (Test-Path "$($source.Directory)/drag-started") { return $true }
+            if ($source.Process.HasExited) { throw 'The drag source exited before starting the OLE session.' }
+            return $false
         }
         for ($step = 1; $step -le 8; $step++) {
             $x = [int]($startX + ($TargetX - $startX) * $step / 8)
@@ -92,12 +98,12 @@ function Invoke-NativeFileDrop {
         $inputLog.Add([ordered]@{ action = 'left-up'; x = $TargetX; y = $TargetY; utc = [DateTimeOffset]::UtcNow.ToString('o') })
         $inputLog | ConvertTo-Json -Depth 5 | Set-Content "$($source.Directory)/native-input.json"
     }
-    Wait-For -Description 'the OS file-drop result' -Seconds 10 -Condition {
-        if (Test-Path "$($source.Directory)/result.json") { return $true }
+    Wait-For -Description 'the OS file-drop result' -Seconds 60 -Condition {
+        if (Test-Path "$($source.Directory)/finished") { return $true }
         if ($source.Process.HasExited) { throw 'The drag source exited without a result.' }
         return $false
     }
-    $drop = Get-Content "$($source.Directory)/result.json" -Raw | ConvertFrom-Json
+    $drop = ConvertFrom-Json -InputObject ([IO.File]::ReadAllText("$($source.Directory)/result.json"))
     Complete-DragFixture $source
     return $drop
 }

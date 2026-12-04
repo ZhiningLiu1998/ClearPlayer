@@ -118,11 +118,9 @@ try {
     )
     $productVersion = $applicationVersion.ProductVersion
     $sourceCommit = if ($productVersion -match '\+([0-9a-f]{40})(?:\.|$)') { $Matches[1] } else { $null }
-    if ($env:GITHUB_SHA -and $sourceCommit -cne $env:GITHUB_SHA) {
-        throw "The application does not embed the checked-out workflow commit: $productVersion."
-    }
     $archive = Join-Path $OutputDirectory "$packageName.zip"
     if (Test-Path $archive) { throw "Archive already exists: $archive" }
+    & (Join-Path $PSScriptRoot 'Write-UpdateManifest.ps1') -Directory $publishDirectory -Application NoPlayer -Version $Version
     [IO.Compression.ZipFile]::CreateFromDirectory(
         $publishDirectory, $archive, [IO.Compression.CompressionLevel]::Optimal, $true
     )
@@ -142,7 +140,6 @@ try {
         launcherDescription = $launcherVersion.FileDescription
         launcherFileVersion = $launcherVersion.FileVersion
         sourceCommit = $sourceCommit
-        buildRunId = $env:GITHUB_RUN_ID
         nativeFileCount = @($nativeManifest).Count
         archive = "$packageName.zip"
         archiveBytes = (Get-Item $archive).Length

@@ -152,6 +152,58 @@ function Invoke-KeyboardRouteDiagnostics {
     }
 }
 
+function Test-NativeVideoPointerControls {
+    $volume = Find-VisibleAppControl 'VolumeSlider'
+    if ($null -eq $volume) { throw 'The volume control is unavailable before the native pointer checks.' }
+    $range = $volume.GetCurrentPattern([Windows.Automation.RangeValuePattern]::Pattern)
+    $savedVolume = $range.Current.Value
+    $range.SetValue(40)
+    Wait-For -Description 'volume 40 before the native wheel check' -Condition { $range.Current.Value -eq 40 }
+    Move-PointerInVideo -Horizontal 0.5 -Vertical 0.4
+    Assert-ApplicationForeground
+    [NoPlayerSmokeWindow]::Wheel(120)
+    Wait-For -Description 'the wheel over native video raising volume by five' -Condition { $range.Current.Value -eq 45 }
+    Assert-ApplicationForeground
+    [NoPlayerSmokeWindow]::Wheel(-120)
+    Wait-For -Description 'the wheel over native video lowering volume by five' -Condition { $range.Current.Value -eq 40 }
+    $range.SetValue($savedVolume)
+    Set-TestPlaybackMuted
+    $result.checks.Add('The native video wheel raises and lowers volume by five.')
+
+    foreach ($location in @('center', 'left-edge')) {
+        $rect = [NoPlayerSmokeWindow+Rect]::new()
+        if (-not [NoPlayerSmokeWindow]::GetWindowRect($process.MainWindowHandle, [ref]$rect)) {
+            throw 'Cannot locate the normal window for the double-click check.'
+        }
+        $x = if ($location -eq 'center') {
+            [int]($rect.Left + ($rect.Right - $rect.Left) * 0.5)
+        } else { $rect.Left + 14 }
+        $y = [int]($rect.Top + ($rect.Bottom - $rect.Top) * 0.4)
+        Assert-ApplicationForeground
+        [NoPlayerSmokeWindow]::DoubleClickAt($x, $y)
+        $result.nativeInput.Add([ordered]@{action='double-click';location=$location;x=$x;y=$y;utc=[DateTimeOffset]::UtcNow.ToString('o')})
+        Wait-For -Description "double-clicking the video $location to enter full screen" -Condition {
+            $button = Find-VisibleAppControl 'FullscreenButton'
+            $null -ne $button -and
+                $button.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Current.ToggleState -eq
+                    [Windows.Automation.ToggleState]::On
+        }
+        Move-PointerInVideo -Horizontal 0.5 -Vertical 0.4
+        $point = [NoPlayerSmokeWindow+Point]::new()
+        if (-not [NoPlayerSmokeWindow]::GetCursorPos([ref]$point)) { throw 'Cannot locate the full-screen pointer.' }
+        Assert-ApplicationForeground
+        [NoPlayerSmokeWindow]::DoubleClickAt($point.X, $point.Y)
+        Wait-For -Description 'double-clicking full-screen video to restore the normal window' -Condition {
+            $button = Find-VisibleAppControl 'FullscreenButton'
+            $null -ne $button -and
+                $button.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Current.ToggleState -eq
+                    [Windows.Automation.ToggleState]::Off
+        }
+        Save-InteractionState ("double-click-" + $location)
+    }
+    $result.checks.Add('Double-clicking the video center and left edge enters full screen; double-clicking again leaves it.')
+}
+
 function Confirm-PackageProvenance {
     param([string] $ApplicationDll)
     $version = [Diagnostics.FileVersionInfo]::GetVersionInfo($ApplicationDll).ProductVersion

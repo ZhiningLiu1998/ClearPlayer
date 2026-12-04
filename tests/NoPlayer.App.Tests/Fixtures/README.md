@@ -11,23 +11,46 @@ ffmpeg -f lavfi -i testsrc2=size=320x180:rate=12 \
   -metadata title="ClearPlayer generated smoke fixture" playback.mp4
 ```
 
-The Windows subtitle check reuses the 60-second black H.264 video in
-[`NoPlayer.Core.Tests/Fixtures`](../../NoPlayer.Core.Tests/Fixtures/README.md).
-Its plain background lets the desktop test distinguish actual subtitle text
-from the video picture; its regeneration command is documented there.
+The Windows desktop smoke test uses two 600-second copies instead, so that a slow local virtual machine
+has time to start the window and its UI Automation tree before a video ends. `smoke-playback.mp4` repeats
+the video of `playback.mp4`, and `smoke-subtitle-background.mp4` repeats the 60-second black video in
+[`NoPlayer.Core.Tests/Fixtures`](../../NoPlayer.Core.Tests/Fixtures/README.md). Both are H.264 at 320×180
+without audio; the video stream is copied, not re-encoded. `playback.mp4` and the Core clip are unchanged.
+Run these commands from the repository root. `-n` leaves an existing file untouched, so delete it first to
+regenerate it.
+
+```sh
+ffmpeg -hide_banner -loglevel error -nostdin -n -stream_loop 24 \
+  -i tests/NoPlayer.App.Tests/Fixtures/playback.mp4 -map 0:v:0 -c:v copy -an -t 600 \
+  -movflags +faststart -metadata 'title=NoPlayer generated desktop smoke fixture' \
+  tests/NoPlayer.App.Tests/Fixtures/smoke-playback.mp4
+
+ffmpeg -hide_banner -loglevel error -nostdin -n -stream_loop 9 \
+  -i tests/NoPlayer.Core.Tests/Fixtures/subtitle-background.mp4 -map 0:v:0 -c:v copy -an -t 600 \
+  -movflags +faststart -metadata 'title=NoPlayer generated desktop smoke fixture' \
+  tests/NoPlayer.App.Tests/Fixtures/smoke-subtitle-background.mp4
+```
+
+The Windows subtitle check plays `smoke-subtitle-background.mp4`. Its plain background lets the desktop
+test distinguish actual subtitle text from the video picture.
 
 The Windows smoke test extracts the portable ZIP into a temporary directory,
-opens this file in the executable, and checks changing video pixels. It pauses
+opens `smoke-playback.mp4` in the executable, and checks changing video pixels. It pauses
 and resumes through both the accessible playback button and real keyboard input
 after clicking the native video surface. It also verifies full-screen controls
 hide and return after actual pointer movement, then leaves full screen.
+
+Real mouse input over the native video follows. From volume 40, one wheel notch up must give 45 and one
+notch down 40 again. A double-click at the window's horizontal center, and one 14 pixels inside its left
+edge, both at 40% of its height, must each enter full screen, and a second double-click on the full-screen
+video must restore the normal window.
 
 Separate task-owned Windows Forms windows provide an ordinary file-drop
 receiver and an OLE file-drag source. Actual mouse input drags generated files
 to that control receiver, the native video area, and the playlist. Assertions
 check the received path, changing video frames, appended queue contents, and
 the newly selected external subtitle in the accessible track menu. A single
-0–59 second cue must appear in the actual video, disappear after selecting
+0–599 second cue must appear in the actual video, disappear after selecting
 Off, and return after selecting the same track without a seek. Cropped images
 and bright-pixel counts are retained. Restored text may translate by at most
 12 horizontal and 4 vertical pixels, with at most 4 pixels of width or height

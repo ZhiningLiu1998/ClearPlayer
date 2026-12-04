@@ -14,6 +14,6 @@
     <ProjectReference Include="../../src/NoPlayer.Core/NoPlayer.Core.csproj" />
     <Using Include="Xunit" />
     <None Include="../NoPlayer.App.Tests/Fixtures/playback.mp4" Link="Fixtures/playback.mp4" CopyToOutputDirectory="PreserveNewest" />
-    <None Update="Fixtures/hevc.mp4;Fixtures/vp9.webm;Fixtures/av1.mkv;Fixtures/subtitle-background.mp4" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Fixtures/hevc.mp4;Fixtures/vp9.webm;Fixtures/av1.mkv;Fixtures/subtitle-background.mp4;Fixtures/chapters.mkv" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

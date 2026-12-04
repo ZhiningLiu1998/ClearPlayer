@@ -1,0 +1,103 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="No.AppUpdates.UpdatesWindow"
+        Title="Updates"
+        Width="360" SizeToContent="Height" CanResize="False" CanMinimize="False"
+        ShowInTaskbar="False" WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource SurfaceBaseBrush}">
+  <Window.Resources>
+    <!-- Download progress: a 4 px track with the accent fill, as NoZip's task progress. -->
+    <ControlTheme x:Key="UpdateProgressTheme" TargetType="ProgressBar">
+      <Setter Property="Height" Value="4" />
+      <Setter Property="MinHeight" Value="4" />
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+      <Setter Property="Background" Value="{DynamicResource TrackBrush}" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Background="{TemplateBinding Background}" CornerRadius="2" ClipToBounds="True">
+            <Panel>
+              <Border Name="PART_Indicator" Background="{TemplateBinding Foreground}" CornerRadius="2"
+                      HorizontalAlignment="Left" />
+              <Border Name="IndeterminateIndicator" Background="{TemplateBinding Foreground}" CornerRadius="2"
+                      Width="48" HorizontalAlignment="Left" IsVisible="False">
+                <Border.RenderTransform>
+                  <TranslateTransform />
+                </Border.RenderTransform>
+              </Border>
+            </Panel>
+          </Border>
+        </ControlTemplate>
+      </Setter>
+      <Style Selector="^:indeterminate /template/ Border#PART_Indicator">
+        <Setter Property="IsVisible" Value="False" />
+      </Style>
+      <Style Selector="^:indeterminate /template/ Border#IndeterminateIndicator">
+        <Setter Property="IsVisible" Value="True" />
+        <Style.Animations>
+          <Animation Duration="0:0:1.2" IterationCount="Infinite">
+            <KeyFrame Cue="0%">
+              <Setter Property="TranslateTransform.X" Value="-48" />
+            </KeyFrame>
+            <KeyFrame Cue="100%">
+              <Setter Property="TranslateTransform.X" Value="320" />
+            </KeyFrame>
+          </Animation>
+        </Style.Animations>
+      </Style>
+    </ControlTheme>
+  </Window.Resources>
+
+  <Window.Styles>
+    <Style Selector="TextBlock.secondary">
+      <Setter Property="FontSize" Value="{StaticResource CaptionFontSize}" />
+      <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+    </Style>
+    <Style Selector="TextBlock#PercentText">
+      <Setter Property="FontFeatures" Value="+tnum" />
+    </Style>
+  </Window.Styles>
+
+  <StackPanel Margin="24,20,24,20">
+    <Grid ColumnDefinitions="Auto,*">
+      <Image x:Name="AppIconImage" Width="40" Height="40" VerticalAlignment="Center"
+             RenderOptions.BitmapInterpolationMode="HighQuality" AutomationProperties.AccessibilityView="Raw" />
+      <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
+        <TextBlock x:Name="AppNameText" FontWeight="SemiBold" />
+        <TextBlock x:Name="VersionText" Classes="secondary" Margin="0,2,0,0"
+                   AutomationProperties.AutomationId="UpdatesVersion" />
+      </StackPanel>
+    </Grid>
+
+    <!-- The service words every state; a failure adds the error glyph, as an error banner does. -->
+    <Grid x:Name="StatusRow" ColumnDefinitions="Auto,*" Margin="0,16,0,0">
+      <Path x:Name="ErrorGlyph" Data="{StaticResource IconError}" Width="20" Height="20" Stretch="None"
+            Stroke="{DynamicResource DangerBrush}" StrokeThickness="1.5" StrokeLineCap="Round" StrokeJoin="Round"
+            Margin="0,0,10,0" VerticalAlignment="Top" IsVisible="False" />
+      <TextBlock x:Name="StatusText" Grid.Column="1" TextWrapping="Wrap" VerticalAlignment="Center"
+                 AutomationProperties.AutomationId="UpdatesStatusText" AutomationProperties.LiveSetting="Polite" />
+    </Grid>
+
+    <Grid x:Name="ProgressRow" ColumnDefinitions="*,Auto" Margin="0,12,0,0" IsVisible="False">
+      <ProgressBar x:Name="DownloadProgress" Theme="{StaticResource UpdateProgressTheme}" Minimum="0" Maximum="100"
+                   VerticalAlignment="Center" AutomationProperties.AutomationId="UpdatesProgress"
+                   AutomationProperties.Name="Download progress" />
+      <TextBlock x:Name="PercentText" Grid.Column="1" Classes="secondary" MinWidth="32" Margin="12,0,0,0"
+                 TextAlignment="Right" VerticalAlignment="Center" />
+    </Grid>
+
+    <TextBlock x:Name="ReasonText" Classes="secondary" TextWrapping="Wrap" Margin="0,8,0,0" IsVisible="False"
+               AutomationProperties.AutomationId="UpdatesRestartReason" />
+
+    <!-- The next step keeps its place, disabled while it runs; Cancel appears beside it, so a repeated click
+         never lands on Cancel. Restart to update is a button of its own and never takes focus by itself. -->
+    <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" Margin="0,20,0,0">
+      <Button x:Name="CancelButton" Classes="push" Content="Cancel" IsVisible="False"
+              AutomationProperties.AutomationId="UpdatesCancelButton" Click="OnCancelClick" />
+      <Button x:Name="StepButton" Classes="push" Content="Check for updates"
+              AutomationProperties.AutomationId="UpdatesStepButton" Click="OnStepClick" />
+      <Button x:Name="RestartButton" Classes="primary" Content="Restart to update" IsVisible="False"
+              AutomationProperties.AutomationId="UpdatesRestartButton" Click="OnRestartClick" />
+    </StackPanel>
+  </StackPanel>
+</Window>

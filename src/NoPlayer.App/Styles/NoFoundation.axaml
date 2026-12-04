@@ -1,5 +1,6 @@
 <Styles xmlns="https://github.com/avaloniaui"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:a="using:No.Appearance">
   <!-- No design foundation, shared by NoPlayer and NoZip; see docs/DESIGN.md.
        Both repositories keep an identical copy. Include it first in Application.Styles: it also
        loads FluentTheme. Theme brushes are read with DynamicResource so live theme changes apply. -->
@@ -26,7 +27,27 @@
           <SolidColorBrush x:Key="SuccessBrush" Color="#3F7A5A" />
           <SolidColorBrush x:Key="TrackBrush" Color="#C6C6C6" />
           <SolidColorBrush x:Key="ThumbBrush" Color="#FFFFFF" />
-          <SolidColorBrush x:Key="GlassBaseBrush" Color="#D1E8E8EA" />
+          <!-- Glass at the default strength 100; WindowBackdrop sets the window's own tint and tones while the glass shows. -->
+          <SolidColorBrush x:Key="GlassBaseBrush" Color="#B3E8E8EA" />
+          <SolidColorBrush x:Key="GlassAccentBrush" Color="#4A6076" />
+          <!-- Liquid glass: the light edge of a floating pane, brighter at the top. -->
+          <LinearGradientBrush x:Key="GlassRimBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+            <GradientStop Offset="0" Color="#B3FFFFFF" />
+            <GradientStop Offset="1" Color="#26FFFFFF" />
+          </LinearGradientBrush>
+          <SolidColorBrush x:Key="SegmentSelectedBrush" Color="#FFFFFF" />
+          <StaticResource x:Key="SliderTrackFill" ResourceKey="TrackBrush" />
+          <StaticResource x:Key="SliderTrackFillPointerOver" ResourceKey="TrackBrush" />
+          <StaticResource x:Key="SliderTrackFillPressed" ResourceKey="TrackBrush" />
+          <StaticResource x:Key="SliderTrackFillDisabled" ResourceKey="TrackBrush" />
+          <StaticResource x:Key="SliderTrackValueFill" ResourceKey="AccentBrush" />
+          <StaticResource x:Key="SliderTrackValueFillPointerOver" ResourceKey="AccentBrush" />
+          <StaticResource x:Key="SliderTrackValueFillPressed" ResourceKey="AccentBrush" />
+          <StaticResource x:Key="SliderTrackValueFillDisabled" ResourceKey="AccentBrush" />
+          <StaticResource x:Key="SliderThumbBackground" ResourceKey="AccentBrush" />
+          <StaticResource x:Key="SliderThumbBackgroundPointerOver" ResourceKey="AccentBrush" />
+          <StaticResource x:Key="SliderThumbBackgroundPressed" ResourceKey="AccentBrush" />
+          <StaticResource x:Key="SliderThumbBackgroundDisabled" ResourceKey="AccentBrush" />
           <StaticResource x:Key="MenuFlyoutPresenterBackground" ResourceKey="SurfaceElevatedBrush" />
           <StaticResource x:Key="MenuFlyoutPresenterBorderBrush" ResourceKey="SeparatorBrush" />
           <StaticResource x:Key="MenuFlyoutItemBackgroundPointerOver" ResourceKey="FillHoverBrush" />
@@ -63,7 +84,25 @@
           <SolidColorBrush x:Key="SuccessBrush" Color="#7FB08F" />
           <SolidColorBrush x:Key="TrackBrush" Color="#4E4E4E" />
           <SolidColorBrush x:Key="ThumbBrush" Color="#E6E6E6" />
-          <SolidColorBrush x:Key="GlassBaseBrush" Color="#D1171717" />
+          <SolidColorBrush x:Key="GlassBaseBrush" Color="#B3171717" />
+          <SolidColorBrush x:Key="GlassAccentBrush" Color="#9AB0C4" />
+          <LinearGradientBrush x:Key="GlassRimBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+            <GradientStop Offset="0" Color="#2EFFFFFF" />
+            <GradientStop Offset="1" Color="#0DFFFFFF" />
+          </LinearGradientBrush>
+          <SolidColorBrush x:Key="SegmentSelectedBrush" Color="#48484A" />
+          <StaticResource x:Key="SliderTrackFill" ResourceKey="TrackBrush" />
+          <StaticResource x:Key="SliderTrackFillPointerOver" ResourceKey="TrackBrush" />
+          <StaticResource x:Key="SliderTrackFillPressed" ResourceKey="TrackBrush" />
+          <StaticResource x:Key="SliderTrackFillDisabled" ResourceKey="TrackBrush" />
+          <StaticResource x:Key="SliderTrackValueFill" ResourceKey="AccentBrush" />
+          <StaticResource x:Key="SliderTrackValueFillPointerOver" ResourceKey="AccentBrush" />
+          <StaticResource x:Key="SliderTrackValueFillPressed" ResourceKey="AccentBrush" />
+          <StaticResource x:Key="SliderTrackValueFillDisabled" ResourceKey="AccentBrush" />
+          <StaticResource x:Key="SliderThumbBackground" ResourceKey="ThumbBrush" />
+          <StaticResource x:Key="SliderThumbBackgroundPointerOver" ResourceKey="ThumbBrush" />
+          <StaticResource x:Key="SliderThumbBackgroundPressed" ResourceKey="ThumbBrush" />
+          <StaticResource x:Key="SliderThumbBackgroundDisabled" ResourceKey="ThumbBrush" />
           <StaticResource x:Key="MenuFlyoutPresenterBackground" ResourceKey="SurfaceElevatedBrush" />
           <StaticResource x:Key="MenuFlyoutPresenterBorderBrush" ResourceKey="SeparatorBrush" />
           <StaticResource x:Key="MenuFlyoutItemBackgroundPointerOver" ResourceKey="FillHoverBrush" />
@@ -111,6 +150,15 @@
       <Thickness x:Key="MenuIconPresenterMargin">0,0,8,0</Thickness>
       <x:Double x:Key="MenuFlyoutThemeMinHeight">28</x:Double>
       <Thickness x:Key="ToolTipBorderThemePadding">8,4,8,5</Thickness>
+
+      <!-- Sliders: a 4 px pill track with the accent value and a 12 px thumb, as NoPlayer's media sliders. -->
+      <GridLength x:Key="SliderPreContentMargin">*</GridLength>
+      <GridLength x:Key="SliderPostContentMargin">*</GridLength>
+      <x:Double x:Key="SliderHorizontalHeight">24</x:Double>
+      <x:Double x:Key="SliderTrackThemeHeight">4</x:Double>
+      <x:Double x:Key="SliderHorizontalThumbWidth">12</x:Double>
+      <x:Double x:Key="SliderHorizontalThumbHeight">12</x:Double>
+      <CornerRadius x:Key="SliderThumbCornerRadius">6</CornerRadius>
 
       <!-- Shared glyphs, 20-unit grid: 1.5 px strokes on n.25/n.75 lines. The gear is No's. -->
       <StreamGeometry x:Key="IconInfo">M2.75,10 A7.25,7.25 0 1 1 17.25,10 A7.25,7.25 0 1 1 2.75,10 Z M9.75,8.75 V13.75 M9.75,6.25 L9.75,6.3</StreamGeometry>
@@ -210,6 +258,10 @@
         <Border Margin="-3" BorderThickness="2" CornerRadius="9" BorderBrush="{DynamicResource AccentBrush}"
                 AdornerLayer.IsClipEnabled="False" />
       </FocusAdornerTemplate>
+      <FocusAdornerTemplate x:Key="SegmentFocusRing">
+        <Border Margin="-3" BorderThickness="2" CornerRadius="8" BorderBrush="{DynamicResource AccentBrush}"
+                AdornerLayer.IsClipEnabled="False" />
+      </FocusAdornerTemplate>
       <FocusAdornerTemplate x:Key="SwatchFocusRing">
         <Border Margin="-3" BorderThickness="2" CornerRadius="15" BorderBrush="{DynamicResource AccentBrush}"
                 AdornerLayer.IsClipEnabled="False" />
@@ -294,6 +346,47 @@
         </Style>
         <Style Selector="^:checked /template/ Path#PART_Glyph">
           <Setter Property="Data" Value="{StaticResource DisclosureOpenGlyph}" />
+        </Style>
+        <Style Selector="^:disabled">
+          <Setter Property="Opacity" Value="0.4" />
+        </Style>
+      </ControlTheme>
+
+      <!-- One choice of a segmented control: 26 tall, at least 64 wide, radius 5 inside its 2 px inset track
+           (Border.segments, radius 7); the chosen one is raised on SegmentSelectedBrush with a hairline. Choices of
+           one control share a GroupName. -->
+      <ControlTheme x:Key="NoSegment" TargetType="RadioButton">
+        <Setter Property="MinWidth" Value="64" />
+        <Setter Property="Height" Value="26" />
+        <Setter Property="Padding" Value="10,0" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+        <Setter Property="FontSize" Value="{StaticResource BodyFontSize}" />
+        <Setter Property="CornerRadius" Value="{StaticResource CompactCornerRadius}" />
+        <Setter Property="HorizontalContentAlignment" Value="Center" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="FocusAdorner" Value="{StaticResource SegmentFocusRing}" />
+        <Setter Property="Template">
+          <ControlTemplate>
+            <Border Name="PART_Segment" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="1" CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}">
+              <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}"
+                                Foreground="{TemplateBinding Foreground}"
+                                HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+            </Border>
+          </ControlTemplate>
+        </Setter>
+        <Style Selector="^:pointerover /template/ Border#PART_Segment">
+          <Setter Property="Background" Value="{DynamicResource FillHoverBrush}" />
+        </Style>
+        <Style Selector="^:pressed /template/ Border#PART_Segment">
+          <Setter Property="Background" Value="{DynamicResource FillPressedBrush}" />
+        </Style>
+        <Style Selector="^:checked /template/ Border#PART_Segment">
+          <Setter Property="Background" Value="{DynamicResource SegmentSelectedBrush}" />
+          <Setter Property="BorderBrush" Value="{DynamicResource SeparatorBrush}" />
         </Style>
         <Style Selector="^:disabled">
           <Setter Property="Opacity" Value="0.4" />
@@ -457,6 +550,10 @@
     <Setter Property="Background" Value="{DynamicResource FillPressedBrush}" />
     <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
   </Style>
+  <!-- On glass the toggled glyph takes the accent deepened for the strength, so it keeps 3:1 over any desktop. -->
+  <Style Selector=":is(Window).glass ToggleButton.icon:checked /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Foreground" Value="{DynamicResource GlassAccentBrush}" />
+  </Style>
   <!-- Disabled controls keep their resting look at 40 %. -->
   <Style Selector="Button.icon:disabled /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.icon:disabled /template/ ContentPresenter#PART_ContentPresenter">
     <Setter Property="Background" Value="Transparent" />
@@ -543,6 +640,74 @@
   </Style>
   <Style Selector="TextBlock.settingNote.critical">
     <Setter Property="Foreground" Value="{DynamicResource DangerBrush}" />
+  </Style>
+  <!-- A settings row with a label and its control at the end, at least 36 tall and inset like the switch rows. A row
+       whose control a system setting disables dims as a whole. -->
+  <Style Selector="Grid.settingRow">
+    <Setter Property="MinHeight" Value="36" />
+    <Setter Property="Margin" Value="8,0,4,0" />
+  </Style>
+  <Style Selector="Grid.settingRow > TextBlock">
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Grid.settingRow:disabled">
+    <Setter Property="Opacity" Value="0.4" />
+  </Style>
+  <!-- A settings row that opens something, such as Updates; a key or state may sit at its end. -->
+  <Style Selector="Button.row">
+    <Setter Property="MinHeight" Value="36" />
+    <Setter Property="Padding" Value="8,0" />
+    <Setter Property="CornerRadius" Value="{StaticResource ItemCornerRadius}" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Button.row:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource FillHoverBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+  </Style>
+  <Style Selector="Button.row:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource FillPressedBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+  </Style>
+  <!-- A segmented control: its choices (NoSegment) on a neutral track. -->
+  <Style Selector="Border.segments">
+    <Setter Property="Background" Value="{DynamicResource FillSelectedBrush}" />
+    <Setter Property="CornerRadius" Value="{StaticResource ControlCornerRadius}" />
+    <Setter Property="Padding" Value="2" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Slider.setting">
+    <Setter Property="Width" Value="112" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <!-- The value of a slider row, right-aligned in a fixed width so it never moves the slider. -->
+  <Style Selector="TextBlock.reading">
+    <Setter Property="FontSize" Value="{StaticResource CaptionFontSize}" />
+    <Setter Property="FontFeatures" Value="+tnum" />
+    <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+    <Setter Property="MinWidth" Value="30" />
+    <Setter Property="Margin" Value="8,0,0,0" />
+    <Setter Property="TextAlignment" Value="Right" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <!-- A 6 px accent dot: something waits, such as an update. -->
+  <Style Selector="Ellipse.badge">
+    <Setter Property="Width" Value="6" />
+    <Setter Property="Height" Value="6" />
+    <Setter Property="Fill" Value="{DynamicResource AccentBrush}" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <!-- Liquid glass: the solid ground around the floating panes, with a hairline at their edge. -->
+  <Style Selector="a|GlassField">
+    <Setter Property="IsVisible" Value="False" />
+  </Style>
+  <Style Selector=":is(Window).liquid a|GlassField">
+    <Setter Property="IsVisible" Value="True" />
+    <Setter Property="Outline" Value="{DynamicResource SeparatorBrush}" />
   </Style>
   <!-- The row under a disclosure row: a label and its choices, as tall as 40 px swatches with 4 above and below. -->
   <Style Selector="Grid.choiceRow">

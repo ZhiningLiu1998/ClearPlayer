@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Threading;
 
@@ -8,6 +9,38 @@ using System.Threading;
 // A requested DWM corner preference is not evidence of visible rounding.
 public static class ClearWindowGeometryProbe
 {
+    public static object CompareHoverPixels(int[] rest, int[] reference, int[] actual)
+    {
+        if (rest == null || reference == null || actual == null || rest.Length == 0 ||
+            rest.Length != reference.Length || rest.Length != actual.Length)
+            throw new ArgumentException("Hover comparison requires three equally sized, nonempty pixel samples.");
+        int changed = 0, matching = 0;
+        for (int index = 0; index < rest.Length; index++)
+        {
+            int referenceChange = 0, actualDifference = 0;
+            for (int shift = 0; shift <= 16; shift += 8)
+            {
+                int expected = (reference[index] >> shift) & 255;
+                referenceChange = Math.Max(referenceChange,
+                    Math.Abs(expected - ((rest[index] >> shift) & 255)));
+                actualDifference = Math.Max(actualDifference,
+                    Math.Abs(expected - ((actual[index] >> shift) & 255)));
+            }
+            if (referenceChange > 2)
+            {
+                changed++;
+                if (actualDifference <= 2) matching++;
+            }
+        }
+        int minimum = Math.Max(12, (int)Math.Ceiling(rest.Length * 0.05));
+        double agreement = changed == 0 ? 0 : matching / (double)changed;
+        return new {
+            sampledPixels = rest.Length, changedPixels = changed, matchingPixels = matching,
+            minimumChangedPixels = minimum, agreement,
+            passed = changed >= minimum && agreement >= 0.98
+        };
+    }
+
     [StructLayout(LayoutKind.Sequential)]
     public struct Rect
     {
@@ -268,15 +301,33 @@ public static class ClearWindowGeometryProbe
         throw new InvalidOperationException("No native pointer hit area found for hit test " + hitTest + ".");
     }
 
-    public static void Drag(Point from, int dx, int dy, Action<int> captureStep)
+    public static void Drag(Point from, int dx, int dy, Action<int> captureStep, bool nativeMoveSize)
     {
         if (!SetCursorPos(from.X, from.Y))
             throw new Win32Exception(Marshal.GetLastWin32Error(), "Cannot position the test pointer.");
         Thread.Sleep(80);
+        uint processId;
+        uint threadId = GetWindowThreadProcessId(WindowFromPoint(from), out processId);
         MouseButton(true);
         try
         {
-            Thread.Sleep(80);
+            if (nativeMoveSize)
+            {
+                var started = System.Diagnostics.Stopwatch.StartNew();
+                while (true)
+                {
+                    var info = new GuiThreadInfo { Size = (uint)Marshal.SizeOf(typeof(GuiThreadInfo)) };
+                    if (!GetGUIThreadInfo(threadId, ref info))
+                        throw new Win32Exception(Marshal.GetLastWin32Error(), "Cannot observe the native drag loop.");
+                    if ((info.Flags & 2) != 0 && info.MoveSize != IntPtr.Zero)
+                        break;
+                    if (started.Elapsed.TotalSeconds >= 10)
+                        throw new InvalidOperationException("The native move/resize loop did not start before pointer movement.");
+                    Thread.Sleep(20);
+                }
+            }
+            else
+                Thread.Sleep(80);
             for (int step = 1; step <= 6; step++)
             {
                 if (!SetCursorPos(from.X + dx * step / 6, from.Y + dy * step / 6))
@@ -368,9 +419,12 @@ public static class ClearWindowGeometryProbe
     public static void Activate(IntPtr window)
     {
         SetForegroundWindow(window);
-        Thread.Sleep(100);
+        var timer = Stopwatch.StartNew();
+        while (GetForegroundWindow() != window && timer.ElapsedMilliseconds < 3000)
+            Thread.Sleep(50);
         if (GetForegroundWindow() != window)
-            throw new InvalidOperationException("The application is not foreground for the native input check.");
+            throw new InvalidOperationException("The application is not foreground for the native input check: " +
+                ReadMenuState(window).ForegroundClass + ".");
     }
 
     public static void KeyChord(IntPtr window, ushort modifier, ushort key)

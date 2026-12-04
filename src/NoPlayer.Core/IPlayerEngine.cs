@@ -19,5 +19,7 @@ public interface IPlayerEngine : IDisposable
     void SetRate(float rate);
     void SetAudioTrack(int id);
     void SetSubtitleTrack(int id);
+    void SetAudioDelay(long milliseconds);
+    void SetSubtitleDelay(long milliseconds);
     void AddSubtitle(string path);
 }

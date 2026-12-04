@@ -12,6 +12,7 @@ using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using No.Appearance;
+using No.AppUpdates;
 using NoPlayer.App.Controls;
 using NoPlayer.Core;
 using VlcMediaPlayer = LibVLCSharp.Shared.MediaPlayer;
@@ -94,9 +95,14 @@ public partial class MainWindow : Window
 
     public MainWindow() : this(AppIcons.SettingsFile()) { }
 
-    // Both choices share one settings file, so saving one keeps the other.
+    // All choices share one settings file, so saving one keeps the others. The update service is created here, after the
+    // window, so that tests never start one.
     private MainWindow(AppSettingsFile settings)
-        : this(new VlcPlayerEngine(), null, new BackdropSettingsFile(settings), null, new AppIconSettingsFile(settings)) { }
+        : this(new VlcPlayerEngine(), null, new BackdropSettingsFile(settings), null, new AppIconSettingsFile(settings),
+            playbackSettings: settings)
+    {
+        InitializeUpdates(AppUpdateService.CreateDefault("NoPlayer"));
+    }
 
     /// <summary>The frosted window backdrop and its switch state.</summary>
     public WindowBackdrop Backdrop { get; }
@@ -107,9 +113,12 @@ public partial class MainWindow : Window
     /// <param name="backdropSettings">Where the frosted-glass choice is kept; null keeps it in memory only.</param>
     /// <param name="backdropPolicy">System settings that allow the frost; null reads the operating system.</param>
     /// <param name="iconSettings">Where the icon choice is kept; null keeps it in memory only.</param>
+    /// <param name="updates">The update service; null hides Updates.</param>
+    /// <param name="playbackSettings">Where volume, mute, repeat and shuffle are kept; null keeps them in memory only.</param>
     public MainWindow(IPlayerEngine engine, PlaybackHistory? history = null,
         IBackdropSettings? backdropSettings = null, IBackdropPolicy? backdropPolicy = null,
-        IAppIconSettings? iconSettings = null)
+        IAppIconSettings? iconSettings = null, IAppUpdateService? updates = null,
+        AppSettingsFile? playbackSettings = null)
     {
         _engine = engine ?? throw new ArgumentNullException(nameof(engine));
         _history = history ?? new PlaybackHistory();
@@ -130,8 +139,12 @@ public partial class MainWindow : Window
             ShowFrameTitle();
         };
         Backdrop = WindowBackdrop.Attach(this, "SurfaceBaseBrush", backdropSettings, backdropPolicy);
-        Backdrop.BindSwitch(FrostedGlassButton, FrostedGlassReason);
-        FrostedGlassGroup.Bind(IsVisibleProperty, FrostedGlassButton.GetObservable(IsVisibleProperty));
+        Backdrop.BindControls(GlassFrostedChoice, GlassLiquidChoice, GlassStrengthSlider, GlassStrengthReading,
+            FrostedGlassReason, GlassSaveError);
+        // Liquid glass: the control bar and the playlist are the panes; the brand row stays on the solid ground.
+        LiquidField.Panes = [TransportBar, PlaylistPanel];
+        // Updates opens its own window: Settings closes first, then the row's other handlers run.
+        UpdatesButton.Click += (_, _) => SettingsButton.Flyout?.Hide();
 
         if (engine.NativePlayer is VlcMediaPlayer player)
             VideoView.MediaPlayer = player;
@@ -180,12 +193,19 @@ public partial class MainWindow : Window
         AddHandler(DragDrop.DropEvent, OnDrop);
         AddHandler(DragDrop.DragLeaveEvent, (_, _) => PlaylistPanel.Classes.Set("drop", false));
 
+        InitializePlayback(playbackSettings);
+        InitializeUpdates(updates);
+
         PlaylistList.ItemsSource = _entries;
         _initialized = true;
         RefreshPlaylist();
         UpdateWidthClasses();
         ApplySnapshot(engine.Snapshot);
     }
+
+    // MainWindow.Updates.cs implements it. The injectable constructor calls it with its argument, and the production
+    // constructor once more with the real service.
+    partial void InitializeUpdates(IAppUpdateService? updates);
 
     /// <summary>Replaces the playlist with the given files and folders and plays the first file.</summary>
     public void OpenFiles(IEnumerable<string> paths)
@@ -245,6 +265,7 @@ public partial class MainWindow : Window
             return;
         _closed = true;
         SaveResumePosition();
+        FlushPlaybackSettings();
         _saveTimer.Stop();
         _messageTimer.Stop();
         _hideControlsTimer.Stop();
@@ -340,9 +361,14 @@ public partial class MainWindow : Window
     {
         if (Try(() => _engine.SetVolume(volume)) && volume > 0 && _engine.Snapshot.IsMuted)
             Try(() => _engine.SetMuted(false));
+        QueuePlaybackSave();
     }
 
-    private void ToggleMute() => Try(() => _engine.SetMuted(!_engine.Snapshot.IsMuted));
+    private void ToggleMute()
+    {
+        Try(() => _engine.SetMuted(!_engine.Snapshot.IsMuted));
+        QueuePlaybackSave();
+    }
 
     private void SetRate(float rate) => Try(() => _engine.SetRate(rate));
 
@@ -576,6 +602,7 @@ public partial class MainWindow : Window
 
         UpdateState();
         UpdateTracksMenu();
+        ShowDelays(loaded ? snapshot : new PlayerSnapshot());
 
         if (playing)
             _saveTimer.Start();
@@ -601,18 +628,19 @@ public partial class MainWindow : Window
         var snapshot = _engine.Snapshot;
         if (_closed || _loadedPath is null || snapshot.IsPlaying || !SamePath(snapshot.Path, _loadedPath))
             return;
-        PlayNext();
+        // Repeat one plays the same file again; Next and Previous still move.
+        if (_playlist.NextAfterEnd() is not null)
+            OpenCurrent();
     }
 
     private void UpdateState()
     {
         var hasItems = _playlist.Count > 0;
-        var index = _playlist.CurrentIndex;
         EmptyState.IsVisible = !hasItems;
         VideoView.IsVisible = _loadedPath is not null;
         PlayPauseButton.IsEnabled = hasItems;
-        PreviousButton.IsEnabled = index > 0;
-        NextButton.IsEnabled = index >= 0 && index < _playlist.Count - 1;
+        PreviousButton.IsEnabled = _playlist.CanPrevious;
+        NextButton.IsEnabled = _playlist.CanNext;
         MuteButton.IsEnabled = hasItems;
         VolumeSlider.IsEnabled = hasItems;
         SpeedButton.IsEnabled = hasItems;
@@ -713,7 +741,7 @@ public partial class MainWindow : Window
         var key = _loadedPath is null
             ? string.Empty
             : string.Join("\n", snapshot.AudioTracks.Concat(snapshot.SubtitleTracks).Select(track => $"{track.Id}:{track.Name}")) +
-              $"\n{snapshot.AudioTrackId}/{snapshot.SubtitleTrackId}";
+              $"\n{snapshot.AudioTrackId}/{snapshot.SubtitleTrackId}" + ChaptersKey(snapshot);
         if (key == _tracksMenuKey || TracksButton.Flyout?.IsOpen == true)
             return;
         _tracksMenuKey = key;
@@ -739,6 +767,11 @@ public partial class MainWindow : Window
         var add = new MenuItem { Header = "Add subtitle file…" };
         add.Click += async (_, _) => await AddSubtitleWithPickerAsync();
         menu.Items.Add(add);
+        // The steps open once the menu has closed, at the same button.
+        var sync = new MenuItem { Header = "Adjust sync…" };
+        sync.Click += (_, _) => Dispatcher.UIThread.Post(ShowSync);
+        menu.Items.Add(sync);
+        AddChapters(menu, snapshot);
         menu.Closed += (_, _) =>
         {
             RestartHideTimer();
@@ -993,11 +1026,13 @@ public partial class MainWindow : Window
     {
         Root.Classes.Set("narrow", ClientSize.Width < NarrowWidth);
         PlaylistPanel.Width = Math.Round(Math.Clamp(ClientSize.Width * 0.28, 200, 300));
+        Root.Classes.Set("slimPlaylist", PlaylistPanel.Width < SlimPlaylistWidth);
     }
 
     private bool CanCollapseControls() =>
         WindowState == WindowState.FullScreen && _shown.IsPlaying && _loadedPath is not null &&
-        !_pointerOverTransport && SpeedButton.Flyout?.IsOpen != true && TracksButton.Flyout?.IsOpen != true;
+        !_pointerOverTransport && SpeedButton.Flyout?.IsOpen != true && TracksButton.Flyout?.IsOpen != true &&
+        !IsSyncOpen;
 
     private void RestartHideTimer()
     {
@@ -1043,11 +1078,12 @@ public partial class MainWindow : Window
             RevealControls();
         // Keys typed in Settings belong to its rows: Space and Enter press them, arrow keys move between swatches.
         // Its flyout routes them through the window, as a pop-up does.
-        if (e.Handled || IsInSettings(e.Source))
+        if (e.Handled || IsInSettings(e.Source) || IsInSync(e.Source))
             return;
 
         var modifiers = e.KeyModifiers & ~KeyModifiers.Shift;
         var none = e.KeyModifiers == KeyModifiers.None;
+        var shift = e.KeyModifiers == KeyModifiers.Shift;
         var ctrl = modifiers == KeyModifiers.Control;
         var inList = PlaylistList.IsKeyboardFocusWithin;
         var hasItems = _playlist.Count > 0;
@@ -1109,6 +1145,18 @@ public partial class MainWindow : Window
                 break;
             case Key.L when none:
                 SetPlaylistOpen(!_playlistOpen);
+                break;
+            case Key.R when none:
+                CycleRepeat(announce: true);
+                break;
+            case Key.S when none:
+                ToggleShuffle(announce: true);
+                break;
+            case Key.Z when none || shift:
+                StepDelay(audio: shift, -DelayStepMs, announce: true);
+                break;
+            case Key.X when none || shift:
+                StepDelay(audio: shift, DelayStepMs, announce: true);
                 break;
             case Key.T when none:
                 SetCompact(!_compact);

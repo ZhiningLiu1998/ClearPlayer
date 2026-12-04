@@ -13,6 +13,10 @@ public sealed class VlcPlayerEngine : IPlayerEngine
     private bool _muted;
     private float _rate = 1f;
     private bool _audioSettingsPending;
+    private long _audioDelayMs;
+    private long _subtitleDelayMs;
+    private bool _audioDelayPending;
+    private bool _subtitleDelayPending;
     private int _generation;
     private bool _disposed;
 
@@ -53,6 +57,9 @@ public sealed class VlcPlayerEngine : IPlayerEngine
             _generation++;
             _pendingSeek = null;
             _audioSettingsPending = true;
+            if (!LocalFile.Comparer.Equals(_path, normalized))
+                _audioDelayMs = _subtitleDelayMs = 0;
+            _audioDelayPending = _subtitleDelayPending = true;
             _durationMs = 0;
             _path = normalized;
             _backend.Open(normalized);
@@ -77,6 +84,7 @@ public sealed class VlcPlayerEngine : IPlayerEngine
                 _generation++;
             }
             _audioSettingsPending = true;
+            _audioDelayPending = _subtitleDelayPending = true;
             error = _backend.Play() ? null : PlaybackErrorMessage();
             ApplySettings();
             ApplyPendingSeek();
@@ -109,6 +117,7 @@ public sealed class VlcPlayerEngine : IPlayerEngine
             _generation++;
             _pendingSeek = null;
             _audioSettingsPending = false;
+            _audioDelayPending = _subtitleDelayPending = false;
             RefreshSnapshot();
             _snapshot = _snapshot with { IsPlaying = false, PositionMs = 0 };
         }
@@ -174,6 +183,8 @@ public sealed class VlcPlayerEngine : IPlayerEngine
 
     public void SetAudioTrack(int id) => SetTrack(id, subtitle: false);
     public void SetSubtitleTrack(int id) => SetTrack(id, subtitle: true);
+    public void SetAudioDelay(long milliseconds) => SetDelay(milliseconds, subtitle: false);
+    public void SetSubtitleDelay(long milliseconds) => SetDelay(milliseconds, subtitle: true);
 
     public void AddSubtitle(string path)
     {
@@ -227,6 +238,40 @@ public sealed class VlcPlayerEngine : IPlayerEngine
     {
         _backend.SetRate(_rate);
         ApplyAudioSettings();
+        ApplyPendingDelays();
+    }
+
+    private void SetDelay(long milliseconds, bool subtitle)
+    {
+        if (milliseconds is < -60_000 or > 60_000)
+            throw new ArgumentOutOfRangeException(nameof(milliseconds), "Delay must be between -60000 and 60000 milliseconds.");
+        lock (_gate)
+        {
+            ThrowIfDisposed();
+            RequireMedia();
+            if (subtitle)
+            {
+                _subtitleDelayMs = milliseconds;
+                _subtitleDelayPending = true;
+            }
+            else
+            {
+                _audioDelayMs = milliseconds;
+                _audioDelayPending = true;
+            }
+            ApplyPendingDelays();
+            RefreshSnapshot();
+        }
+        Notify();
+    }
+
+    private void ApplyPendingDelays()
+    {
+        // VLC rejects delay changes until its input exists. Retry after a playback state callback.
+        if (_audioDelayPending && _backend.SetAudioDelay(_audioDelayMs))
+            _audioDelayPending = false;
+        if (_subtitleDelayPending && _backend.SetSubtitleDelay(_subtitleDelayMs))
+            _subtitleDelayPending = false;
     }
 
     private void ApplyAudioSettings()
@@ -255,7 +300,9 @@ public sealed class VlcPlayerEngine : IPlayerEngine
             DurationMs = _durationMs,
             Volume = _volume,
             IsMuted = _muted,
-            Rate = _rate
+            Rate = _rate,
+            AudioDelayMs = _audioDelayMs,
+            SubtitleDelayMs = _subtitleDelayMs
         };
     }
 
@@ -283,6 +330,8 @@ public sealed class VlcPlayerEngine : IPlayerEngine
                     _audioSettingsPending = false;
                     ApplyAudioSettings();
                 }
+                if (state.IsPlaying)
+                    ApplyPendingDelays();
                 RefreshSnapshot(state);
                 ApplyPendingSeek();
                 RefreshSnapshot();
