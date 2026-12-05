@@ -28,7 +28,8 @@ function Invoke-LoggedDotNet {
 function Write-BuildEnvironment {
     param(
         [Parameter(Mandatory)][string] $OutputDirectory,
-        [switch] $RequireWindows
+        [switch] $RequireWindows,
+        [switch] $RuntimeOnly
     )
     if ($RequireWindows -and -not $IsWindows) {
         throw 'This check requires Windows x64.'
@@ -37,9 +38,12 @@ function Write-BuildEnvironment {
         throw 'The Windows portable package must be verified from an x64 process.'
     }
     New-Item -ItemType Directory -Force $OutputDirectory | Out-Null
-    $sdk = & dotnet --version
-    if ($LASTEXITCODE -ne 0 -or $sdk -notmatch '^10\.') {
-        throw "The repository requires a .NET 10 SDK. Found: $sdk"
+    $sdk = $null
+    if (!$RuntimeOnly) {
+        $sdk = & dotnet --version
+        if ($LASTEXITCODE -ne 0 -or $sdk -notmatch '^10\.') {
+            throw "The repository requires a .NET 10 SDK. Found: $sdk"
+        }
     }
     $freeMemory = $null
     if ($IsWindows) {
@@ -72,5 +76,7 @@ function Write-BuildEnvironment {
             $freeMemory = [long](($line -split '\s+')[1]) * 1KB
         }
     }
-    Invoke-LoggedDotNet -LogPath (Join-Path $OutputDirectory 'dotnet-info.log') -Arguments @('--info')
+    if (!$RuntimeOnly) {
+        Invoke-LoggedDotNet -LogPath (Join-Path $OutputDirectory 'dotnet-info.log') -Arguments @('--info')
+    }
 }

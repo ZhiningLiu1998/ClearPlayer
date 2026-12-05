@@ -14,8 +14,10 @@ $PackagePath = (Resolve-Path $PackagePath).Path
 $EvidenceDirectory = [IO.Path]::GetFullPath($EvidenceDirectory)
 New-Item -ItemType Directory -Force $EvidenceDirectory | Out-Null
 & (Join-Path $PSScriptRoot 'Test-SmokeCallbacks.ps1') -EvidenceDirectory (Join-Path $EvidenceDirectory 'callbacks')
-& (Join-Path $PSScriptRoot 'Test-SubtitleComparison.ps1') -EvidenceDirectory (Join-Path $EvidenceDirectory 'subtitle-comparison-tests')
-Write-BuildEnvironment -OutputDirectory $EvidenceDirectory -RequireWindows
+if ($Scenario -eq 'full') {
+    & (Join-Path $PSScriptRoot 'Test-SubtitleComparison.ps1') -EvidenceDirectory (Join-Path $EvidenceDirectory 'subtitle-comparison-tests')
+}
+Write-BuildEnvironment -OutputDirectory $EvidenceDirectory -RequireWindows -RuntimeOnly
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing
 Add-Type -TypeDefinition @'
 using System;
